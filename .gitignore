@@ -1,0 +1,16 @@
+.venv/
+node_modules/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.env
+instance/*.db
+instance/tmp/*
+instance/silhouettes/*
+models/*.pt
+models/*.onnx
+research/runs/
+research/datasets/
+.DS_Store
+
+models/*.task
