@@ -15,5 +15,16 @@ class Landmark:
     visibility: float = 1.0
 
 
+@dataclass
+class PoseResult:
+    landmarks: Dict[int, Landmark] = field(default_factory=dict)
+    segmentation_mask: Optional[np.ndarray] = None
+    confidence: float = 0.0
+
+    @property
+    def found(self) -> bool:
+        return bool(self.landmarks)
+
+
 
 Box = Tuple[int, int, int, int]
