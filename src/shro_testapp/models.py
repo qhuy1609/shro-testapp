@@ -7,6 +7,14 @@ from typing import Dict, Optional, Tuple
 import numpy as np
 
 
+class DetectorState(str, Enum):
+    SAFE = "safe"
+    FALLING = "falling"
+    CONFIRMED = "fall_confirmed"
+    RECOVERY = "recovery"
+    NO_POSE = "no_pose"
+
+
 @dataclass(frozen=True)
 class Landmark:
     x: float
@@ -24,6 +32,26 @@ class PoseResult:
     @property
     def found(self) -> bool:
         return bool(self.landmarks)
+
+
+@dataclass
+class FallObservation:
+    timestamp: float
+    pose_found: bool
+    confidence: float = 0.0
+    torso_angle_deg: float = 0.0
+    aspect_ratio: float = 0.0
+    hip_y_norm: float = 0.0
+    downward_velocity: float = 0.0
+
+
+@dataclass
+class FallDecision:
+    state: DetectorState
+    score: float
+    confirmed_now: bool = False
+    reason: str = ""
+    components: Dict[str, float] = field(default_factory=dict)
 
 
 
