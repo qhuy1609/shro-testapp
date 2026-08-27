@@ -6,7 +6,7 @@ from typing import Optional
 import cv2
 import numpy as np
 
-from .models import Landmark, PoseResult
+from .models import FallObservation, Landmark, PoseResult
 from .person import OptionalYoloPersonDetector
 from .pose import MediaPipePoseEstimator
 
@@ -61,6 +61,17 @@ class FallDetectionPipeline:
             full_mask = np.zeros((frame_h, frame_w), dtype=np.float32)
             full_mask[y1:y2, x1:x2] = roi_mask
         return PoseResult(mapped, full_mask, result.confidence)
+
+    def process(self, raw_frame: np.ndarray, timestamp: Optional[float] = None) -> PoseResult:
+        frame = self._resize(raw_frame)
+        self.frame_number += 1
+
+        every = max(1, int(self.config["person_detector"].get("detect_every_n_frames", 3)))
+        if self.person.enabled and (self.frame_number % every == 1 or self.last_yolo_box is None):
+            self.last_yolo_box = self.person.detect(frame)
+
+        pose_result = self._crop_and_map_pose(frame, self.last_yolo_box, self.pose, timestamp)
+        return pose_result
 
     def close(self) -> None:
         self.pose.close()

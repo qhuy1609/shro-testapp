@@ -12,7 +12,7 @@ from .models import Landmark, PoseResult
 
 
 class MediaPipePoseEstimator:
-    """MediaPipe pose wrapper for the Tasks API."""
+    """MediaPipe pose wrapper supporting the current Tasks API and legacy Solutions API."""
 
     def __init__(self, config: dict):
         try:
@@ -46,6 +46,20 @@ class MediaPipePoseEstimator:
             )
             self._landmarker = mp.tasks.vision.PoseLandmarker.create_from_options(options)
             self._mode = "tasks"
+            return
+
+        # Compatibility path for older 0.10.x builds that still bundle mp.solutions.pose.
+        if hasattr(mp, "solutions") and hasattr(mp.solutions, "pose"):
+            self._legacy_pose = mp.solutions.pose.Pose(
+                static_image_mode=False,
+                model_complexity=int(config.get("model_complexity", 0)),
+                smooth_landmarks=True,
+                enable_segmentation=True,
+                smooth_segmentation=True,
+                min_detection_confidence=float(config.get("min_detection_confidence", 0.55)),
+                min_tracking_confidence=float(config.get("min_tracking_confidence", 0.55)),
+            )
+            self._mode = "legacy"
             return
 
         raise RuntimeError(
@@ -100,11 +114,34 @@ class MediaPipePoseEstimator:
             confidence=mean_visibility(landmarks.values()),
         )
 
+    def _process_legacy(self, frame_bgr: np.ndarray) -> PoseResult:
+        rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+        rgb.flags.writeable = False
+        result = self._legacy_pose.process(rgb)
+        del rgb
+        if result.pose_landmarks is None:
+            return PoseResult()
+        landmarks = {
+            index: Landmark(
+                x=float(item.x),
+                y=float(item.y),
+                z=float(item.z),
+                visibility=float(item.visibility),
+            )
+            for index, item in enumerate(result.pose_landmarks.landmark)
+        }
+        mask: Optional[np.ndarray] = None
+        if result.segmentation_mask is not None:
+            mask = np.asarray(result.segmentation_mask, dtype=np.float32).copy()
+        return PoseResult(landmarks, mask, mean_visibility(landmarks.values()))
 
     def process(self, frame_bgr: np.ndarray, timestamp: Optional[float] = None) -> PoseResult:
         if self._mode == "tasks":
             return self._process_tasks(frame_bgr, timestamp)
+        return self._process_legacy(frame_bgr)
 
     def close(self) -> None:
         if self._mode == "tasks":
             self._landmarker.close()
+        elif self._mode == "legacy":
+            self._legacy_pose.close()

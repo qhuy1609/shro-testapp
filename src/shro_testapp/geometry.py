@@ -33,6 +33,8 @@ def torso_angle_from_vertical_deg(shoulder: Landmark, hip: Landmark) -> float:
 
 def central_landmarks(landmarks: Dict[int, Landmark]) -> Optional[Tuple[Landmark, Landmark]]:
     required = (LEFT_SHOULDER, RIGHT_SHOULDER, LEFT_HIP, RIGHT_HIP)
+    if not all(index in landmarks for index in required):
+        return None
     shoulder = midpoint(landmarks[LEFT_SHOULDER], landmarks[RIGHT_SHOULDER])
     hip = midpoint(landmarks[LEFT_HIP], landmarks[RIGHT_HIP])
     return shoulder, hip
@@ -45,6 +47,25 @@ def bbox_from_mask(mask: np.ndarray, threshold: float = 0.5) -> Optional[Box]:
     if len(xs) == 0:
         return None
     return int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
+
+
+def bbox_from_landmarks(
+    landmarks: Dict[int, Landmark], width: int, height: int, min_visibility: float = 0.3
+) -> Optional[Box]:
+    points = [
+        (lm.x * width, lm.y * height)
+        for lm in landmarks.values()
+        if lm.visibility >= min_visibility and 0 <= lm.x <= 1 and 0 <= lm.y <= 1
+    ]
+    if not points:
+        return None
+    xs, ys = zip(*points)
+    return (
+        max(0, int(min(xs))),
+        max(0, int(min(ys))),
+        min(width, int(max(xs)) + 1),
+        min(height, int(max(ys)) + 1),
+    )
 
 
 def aspect_ratio(box: Optional[Box]) -> float:
