@@ -54,5 +54,16 @@ class FallDecision:
     components: Dict[str, float] = field(default_factory=dict)
 
 
+@dataclass
+class ProcessedFrame:
+    image: np.ndarray
+    decision: FallDecision
+    observation: FallObservation
+    inference_ms: float
+    event_payload: Optional[dict] = None
+    has_center: bool = False
+    has_velocity: bool = False
+    has_box: bool = False
+
 
 Box = Tuple[int, int, int, int]
