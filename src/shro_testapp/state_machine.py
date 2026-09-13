@@ -25,6 +25,8 @@ class LogicConfig:
     aspect_ratio_full: float = 1.35
     hip_low_start: float = 0.48
     hip_low_full: float = 0.78
+    downward_velocity_start: float = 0.15
+    downward_velocity_full: float = 0.85
     minimum_pose_confidence: float = 0.45
     require_dynamic_or_floor_evidence: bool = True
 
@@ -34,7 +36,9 @@ class LogicConfig:
         return cls(**{key: values[key] for key in allowed if key in values})
 
 
-SCORE_WEIGHTS = {"angle": 0.38, "aspect": 0.25, "low": 0.22}
+VELOCITY_WINDOW_SECONDS = 1.25
+VELOCITY_WINDOW_FRAMES = 45
+SCORE_WEIGHTS = {"angle": 0.38, "aspect": 0.25, "low": 0.22, "velocity": 0.15}
 
 
 class FallStateMachine:
@@ -53,11 +57,18 @@ class FallStateMachine:
             self.cfg.aspect_ratio_full,
         )
         low = _scale(obs.hip_y_norm, self.cfg.hip_low_start, self.cfg.hip_low_full)
+        velocity = _scale(
+            max(0.0, obs.downward_velocity),
+            self.cfg.downward_velocity_start,
+            self.cfg.downward_velocity_full,
+        )
         # Posture is dominant, while movement and floor-level position provide context.
-        components = {"angle": angle, "aspect": aspect, "low": low}
+        components = {"angle": angle, "aspect": aspect, "low": low, "velocity": velocity}
         score = (
             SCORE_WEIGHTS["angle"] * angle
             + SCORE_WEIGHTS["aspect"] * aspect
             + SCORE_WEIGHTS["low"] * low
+            + SCORE_WEIGHTS["velocity"] * velocity
         )
         return score, components
+

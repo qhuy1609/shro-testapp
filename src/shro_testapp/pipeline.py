@@ -6,7 +6,14 @@ from typing import Optional
 import cv2
 import numpy as np
 
-from .models import FallObservation, Landmark, PoseResult
+from .geometry import (
+    aspect_ratio,
+    bbox_from_landmarks,
+    bbox_from_mask,
+    central_landmarks,
+    torso_angle_from_vertical_deg,
+)
+from .models import FallObservation, Landmark, PoseResult, ProcessedFrame
 from .person import OptionalYoloPersonDetector
 from .pose import MediaPipePoseEstimator
 
@@ -16,6 +23,8 @@ class FallDetectionPipeline:
         self.config = config
         self.person = OptionalYoloPersonDetector(config["person_detector"])
         self.pose = MediaPipePoseEstimator(config["pose"])
+        self.last_hip_y: Optional[float] = None
+        self.last_timestamp: Optional[float] = None
         self.frame_number = 0
         self.last_yolo_box = None
 
@@ -62,7 +71,8 @@ class FallDetectionPipeline:
             full_mask[y1:y2, x1:x2] = roi_mask
         return PoseResult(mapped, full_mask, result.confidence)
 
-    def process(self, raw_frame: np.ndarray, timestamp: Optional[float] = None) -> PoseResult:
+    def process(self, raw_frame: np.ndarray, timestamp: Optional[float] = None) -> FallObservation:
+        now = time.monotonic() if timestamp is None else float(timestamp)
         frame = self._resize(raw_frame)
         self.frame_number += 1
 
@@ -71,7 +81,39 @@ class FallDetectionPipeline:
             self.last_yolo_box = self.person.detect(frame)
 
         pose_result = self._crop_and_map_pose(frame, self.last_yolo_box, self.pose, timestamp)
-        return pose_result
+        height, width = frame.shape[:2]
+        mask_box = bbox_from_mask(
+            pose_result.segmentation_mask,
+            threshold=float(self.config["pose"].get("segmentation_threshold", 0.55)),
+        )
+        body_box = mask_box or bbox_from_landmarks(pose_result.landmarks, width, height)
 
+        angle = 0.0
+        hip_y = 0.0
+        central = central_landmarks(pose_result.landmarks)
+        if central is not None:
+            shoulder, hip = central
+            angle = torso_angle_from_vertical_deg(shoulder, hip)
+            hip_y = hip.y
+
+        has_velocity = self.last_hip_y is not None and central is not None
+        velocity = 0.0
+        if self.last_hip_y is not None and self.last_timestamp is not None and central is not None:
+            dt = max(1e-3, now - self.last_timestamp)
+            velocity = (hip_y - self.last_hip_y) / dt
+        if central is not None:
+            self.last_hip_y = hip_y
+            self.last_timestamp = now
+
+        observation = FallObservation(
+            timestamp=now,
+            pose_found=pose_result.found,
+            confidence=pose_result.confidence,
+            torso_angle_deg=angle,
+            aspect_ratio=aspect_ratio(body_box),
+            hip_y_norm=hip_y,
+            downward_velocity=velocity,
+        )
+        return observation
     def close(self) -> None:
         self.pose.close()
