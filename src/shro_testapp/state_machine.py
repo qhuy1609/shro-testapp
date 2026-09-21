@@ -42,8 +42,21 @@ SCORE_WEIGHTS = {"angle": 0.38, "aspect": 0.25, "low": 0.22, "velocity": 0.15}
 
 
 class FallStateMachine:
+    """Temporal fall classifier with duplicate-alert suppression."""
+
     def __init__(self, config: LogicConfig):
         self.cfg = config
+        self.state = DetectorState.SAFE
+        self.candidate_since: Optional[float] = None
+        self.safe_since: Optional[float] = None
+        self.last_confirmed_at: float = -1e12
+        self.recent_velocity: Deque[tuple[float, float]] = deque(maxlen=VELOCITY_WINDOW_FRAMES)
+
+    def reset(self) -> None:
+        self.state = DetectorState.SAFE
+        self.candidate_since = None
+        self.safe_since = None
+        self.recent_velocity.clear()
 
     def _score(self, obs: FallObservation) -> tuple[float, dict[str, float]]:
         angle = _scale(
@@ -72,3 +85,71 @@ class FallStateMachine:
         )
         return score, components
 
+    def update(self, obs: FallObservation) -> FallDecision:
+        now = obs.timestamp
+        if not obs.pose_found or obs.confidence < self.cfg.minimum_pose_confidence:
+            if self.state == DetectorState.SAFE:
+                return FallDecision(DetectorState.NO_POSE, 0.0, reason="Pose unavailable")
+            # Do not instantly cancel an active candidate because brief occlusion is common.
+            return FallDecision(self.state, 0.0, reason="Pose temporarily unavailable")
+
+        score, components = self._score(obs)
+        candidate = score >= self.cfg.candidate_score
+        confirmed_now = False
+        reason = "Normal posture"
+
+        if self.state in {DetectorState.SAFE, DetectorState.NO_POSE}:
+            if candidate:
+                self.state = DetectorState.FALLING
+                self.candidate_since = now
+                self.safe_since = None
+                reason = "Possible fall; confirming across frames"
+            else:
+                self.state = DetectorState.SAFE
+
+        elif self.state == DetectorState.FALLING:
+            if candidate:
+                elapsed = now - (self.candidate_since if self.candidate_since is not None else now)
+                reason = f"Possible fall held for {elapsed:.2f}s"
+                outside_cooldown = now - self.last_confirmed_at >= self.cfg.cooldown_seconds
+                if elapsed >= self.cfg.confirm_seconds and outside_cooldown:
+                    self.state = DetectorState.CONFIRMED
+                    self.last_confirmed_at = now
+                    confirmed_now = True
+                    reason = "Fall confirmed by posture, context, and persistence"
+            else:
+                self.state = DetectorState.SAFE
+                self.candidate_since = None
+                reason = "Transient posture rejected"
+
+        elif self.state == DetectorState.CONFIRMED:
+            if candidate:
+                self.safe_since = None
+                reason = "Confirmed fall remains active"
+            else:
+                if self.safe_since is None:
+                    self.safe_since = now
+                self.state = DetectorState.RECOVERY
+                reason = "Recovery posture observed"
+
+        elif self.state == DetectorState.RECOVERY:
+            if candidate:
+                self.state = DetectorState.CONFIRMED
+                self.safe_since = None
+                reason = "Fall posture returned"
+            else:
+                elapsed = now - (self.safe_since if self.safe_since is not None else now)
+                reason = f"Recovery held for {elapsed:.2f}s"
+                if elapsed >= self.cfg.recovery_seconds:
+                    self.state = DetectorState.SAFE
+                    self.candidate_since = None
+                    self.safe_since = None
+                    reason = "Recovered to safe state"
+
+        return FallDecision(
+            state=self.state,
+            score=score,
+            confirmed_now=confirmed_now,
+            reason=reason,
+            components=components,
+        )

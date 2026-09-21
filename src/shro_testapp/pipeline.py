@@ -16,12 +16,15 @@ from .geometry import (
 from .models import FallObservation, Landmark, PoseResult, ProcessedFrame
 from .person import OptionalYoloPersonDetector
 from .pose import MediaPipePoseEstimator
+from .privacy import render_privacy_frame
+from .state_machine import FallStateMachine, LogicConfig
 
 
 class FallDetectionPipeline:
     def __init__(self, config: dict):
         self.config = config
         self.person = OptionalYoloPersonDetector(config["person_detector"])
+        self.logic = FallStateMachine(LogicConfig.from_dict(config["fall_logic"]))
         self.pose = MediaPipePoseEstimator(config["pose"])
         self.last_hip_y: Optional[float] = None
         self.last_timestamp: Optional[float] = None
@@ -71,7 +74,8 @@ class FallDetectionPipeline:
             full_mask[y1:y2, x1:x2] = roi_mask
         return PoseResult(mapped, full_mask, result.confidence)
 
-    def process(self, raw_frame: np.ndarray, timestamp: Optional[float] = None) -> FallObservation:
+    def process(self, raw_frame: np.ndarray, timestamp: Optional[float] = None) -> ProcessedFrame:
+        started = time.perf_counter()
         now = time.monotonic() if timestamp is None else float(timestamp)
         frame = self._resize(raw_frame)
         self.frame_number += 1
@@ -114,6 +118,49 @@ class FallDetectionPipeline:
             hip_y_norm=hip_y,
             downward_velocity=velocity,
         )
-        return observation
+        decision = self.logic.update(observation)
+        inference_ms = (time.perf_counter() - started) * 1000.0
+
+        privacy_frame = render_privacy_frame(
+            shape=frame.shape,
+            mask=pose_result.segmentation_mask,
+            landmarks=pose_result.landmarks,
+            box=body_box,
+            decision=decision,
+            metrics={
+                "angle": angle,
+                "ratio": observation.aspect_ratio,
+                "latency_ms": inference_ms,
+            },
+            segmentation_threshold=float(self.config["pose"].get("segmentation_threshold", 0.55)),
+            show_landmarks=bool(self.config["privacy"].get("show_landmarks", True)),
+            show_metrics=bool(self.config["privacy"].get("show_metrics", True)),
+        )
+
+        payload = None
+        if decision.confirmed_now:
+            payload = {
+                "event": "fall_detected",
+                "monotonic_timestamp": now,
+                "score": round(decision.score, 4),
+                "torso_angle_deg": round(angle, 2),
+                "aspect_ratio": round(observation.aspect_ratio, 3),
+                "hip_y_norm": round(hip_y, 3),
+                "downward_velocity": round(velocity, 3),
+                "inference_ms": round(inference_ms, 2),
+            }
+
+        # No raw_frame reference is returned or persisted.
+        return ProcessedFrame(
+            image=privacy_frame,
+            decision=decision,
+            observation=observation,
+            inference_ms=inference_ms,
+            event_payload=payload,
+            has_center=central is not None,
+            has_velocity=has_velocity,
+            has_box=body_box is not None,
+        )
+
     def close(self) -> None:
         self.pose.close()
