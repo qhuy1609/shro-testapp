@@ -12,6 +12,7 @@
       <strong>shro testapp</strong>
       <span class="subtitle">local privacy-first prototype</span>
     </div>
+    {% if session.get('username') %}<a href="{{ url_for('logout') }}">Log out</a>{% endif %}
   </header>
   <main class="page">
     {% with messages = get_flashed_messages(with_categories=true) %}

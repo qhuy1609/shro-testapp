@@ -19,6 +19,7 @@ from flask import (
 )
 
 from .config import load_config
+from .storage import LocalStore
 
 logger = logging.getLogger(__name__)
 
@@ -39,5 +40,53 @@ def create_app(root: Path) -> Flask:
         SESSION_COOKIE_SECURE=os.getenv("SESSION_COOKIE_SECURE", "").lower() in ("1", "true", "yes"),
     )
     app.config["MAX_CONTENT_LENGTH"] = int(cfg["app"]["max_upload_mb"]) * 1024 * 1024
+
+    store = LocalStore(instance / "shro_testapp.db")
+
+
+    def login_required(view: Callable):
+        @wraps(view)
+        def wrapped(*args, **kwargs):
+            if "username" not in session:
+                return redirect(url_for("login"))
+            return view(*args, **kwargs)
+
+        return wrapped
+
+    @app.route("/register", methods=["GET", "POST"])
+    def register():
+        if request.method == "POST":
+            username = request.form.get("username", "")
+            password = request.form.get("password", "")
+            if store.create_user(username, password):
+                flash("Account created. You can log in now.", "success")
+                return redirect(url_for("login"))
+            flash("Use a unique username and a password of at least 8 characters.", "error")
+        return render_template("register.html")
+
+    @app.route("/login", methods=["GET", "POST"])
+    def login():
+        if request.method == "POST":
+            username = request.form.get("username", "")
+            password = request.form.get("password", "")
+            if store.authenticate(username, password):
+                session.clear()
+                session["username"] = username.strip().lower()
+                return redirect(url_for("dashboard"))
+            flash("Invalid username or password.", "error")
+        return render_template("login.html")
+
+    @app.route("/logout")
+    def logout():
+        session.clear()
+        return redirect(url_for("login"))
+
+    @app.route("/")
+    @login_required
+    def dashboard():
+        return render_template(
+            "base.html",
+            username=session["username"],
+        )
 
     return app

@@ -9,3 +9,13 @@ a { color: #a5b4fc; }
 .hero h1 { margin: 0 0 8px; }
 .hero p { color: #b8c0d9; margin: 0; }
 .pill { padding: 10px 16px; border-radius: 999px; background: #334155; font-weight: 800; white-space: nowrap; }
+.auth-card { width: min(440px, 100%); margin: 10vh auto; padding: 28px; background: #11172a; border: 1px solid #27304a; border-radius: 18px; }
+.auth-card form { display: grid; gap: 16px; }
+.auth-card label { display: grid; gap: 6px; color: #cbd5e1; }
+.flash { width: min(700px, 100%); margin: 0 auto 18px; padding: 12px; border-radius: 10px; }
+.flash.success { background: #14532d; }
+.flash.error { background: #7f1d1d; }
+.topbar a, .auth-card a { display: inline-flex; min-height: 44px; align-items: center; }
+.topbar > a { white-space: nowrap; }
+.page { overflow-wrap: anywhere; }
+.panel, .auth-card form, .auth-card label { min-width: 0; }
