@@ -85,7 +85,7 @@ def create_app(root: Path) -> Flask:
     @login_required
     def dashboard():
         return render_template(
-            "base.html",
+            "dashboard.html",
             username=session["username"],
         )
 

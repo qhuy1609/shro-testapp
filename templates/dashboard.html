@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Dashboard · shro testapp{% endblock %}
+{% block content %}
+<div class="hero">
+  <div>
+    <h1>Fall monitor</h1>
+    <p>Fall detection runs on this device. Video and alerts stay in this tab.</p>
+  </div>
+  <div class="pill" id="state-pill" role="status">IDLE</div>
+</div>
+
+<div class="grid">
+  <section class="panel video-panel" aria-label="Camera">
+    <div id="alert" role="alert" hidden></div>
+    <canvas id="silhouette" width="640" height="360" aria-label="On-device silhouette"></canvas>
+    <div class="controls">
+      <select id="facing" aria-label="Camera">
+        <option value="environment">Rear camera</option>
+        <option value="user">Front camera</option>
+      </select>
+      <button id="start" disabled>Start camera</button>
+      <button id="stop" disabled class="secondary">Stop</button>
+    </div>
+    <p id="notice" role="status" hidden></p>
+    <p class="privacy-note">Keep this tab visible and the screen awake. Monitoring pauses when you leave. Alerts stay in this tab until you reload or log out.</p>
+  </section>
+
+  <section class="panel status-panel">
+    <h2>Live status</h2>
+    <dl>
+      <div><dt>Message</dt><dd id="message">Idle</dd></div>
+      <div><dt>Fall score</dt><dd id="score">0.000</dd></div>
+      <div><dt>Processing FPS</dt><dd id="fps">0</dd></div>
+      <div><dt>Latency</dt><dd id="latency">0 ms</dd></div>
+    </dl>
+    <h2>Recent events</h2>
+    <div id="events" class="events"></div>
+  </section>
+</div>
+
+<script type="module" src="{{ url_for('static', filename='dashboard.js') }}"></script>
+{% endblock %}
