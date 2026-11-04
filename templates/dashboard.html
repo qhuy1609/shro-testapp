@@ -18,7 +18,7 @@
         <option value="environment">Rear camera</option>
         <option value="user">Front camera</option>
       </select>
-      <button id="start" disabled>Start camera</button>
+      <button id="start">Start camera</button>
       <button id="stop" disabled class="secondary">Stop</button>
     </div>
     <p id="notice" role="status" hidden></p>
@@ -38,5 +38,6 @@
   </section>
 </div>
 
+<script id="device-config" type="application/json">{{ device_settings | tojson }}</script>
 <script type="module" src="{{ url_for('static', filename='dashboard.js') }}"></script>
 {% endblock %}

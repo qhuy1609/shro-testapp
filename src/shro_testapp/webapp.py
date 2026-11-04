@@ -87,6 +87,9 @@ def create_app(root: Path) -> Flask:
         return render_template(
             "dashboard.html",
             username=session["username"],
+            device_settings={
+                "processing": cfg["processing"],
+            },
         )
 
     return app

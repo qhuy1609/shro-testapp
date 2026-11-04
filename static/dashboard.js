@@ -1,4 +1,7 @@
+import {startDevice} from './device-camera.js';
+
 const el = id => document.getElementById(id);
+const config = JSON.parse(el('device-config').textContent);
 const canvas = el('silhouette');
 const localEvents = [];
 let stopDevice;
@@ -35,6 +38,18 @@ function renderEvents(items) {
   }
 }
 
+function stopLocal(message = '') {
+  stopDevice?.();
+  stopDevice = null;
+  canvas.width = 640;
+  canvas.height = 360;
+  el('start').disabled = false;
+  el('stop').disabled = true;
+  el('alert').hidden = true;
+  status({message: message || 'Idle'});
+  notice(message);
+}
+
 function showFrame(image, result) {
   if (canvas.width !== image.width || canvas.height !== image.height) {
     canvas.width = image.width;
@@ -53,4 +68,33 @@ function showFrame(image, result) {
   }
   if (result.state === 'safe') el('alert').hidden = true;
 }
+
+function startLocal() {
+  stopLocal();
+  el('start').disabled = true;
+  el('stop').disabled = false;
+  notice('Opening camera and loading the detector…');
+  // Defer synchronous capability errors until the cleanup function is assigned.
+  stopDevice = startDevice(config, el('facing').value, showFrame, error => queueMicrotask(() => stopLocal(error)));
+}
+
+el('facing').onchange = () => {
+  if (stopDevice) startLocal();
+};
+el('start').onclick = startLocal;
+el('stop').onclick = () => stopLocal('Monitoring stopped.');
+window.addEventListener('pagehide', pause);
+
+function pause() {
+  if (stopDevice) stopLocal('Monitoring paused. Tap Start camera to resume.');
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) pause();
+});
+window.addEventListener('pageshow', event => {
+  if (event.persisted) location.reload();
+});
+document.querySelector('.topbar a').addEventListener('click', pause);
+
 renderEvents(localEvents);
+if (!isSecureContext) notice('Open this page over HTTPS or localhost to use your camera.');
