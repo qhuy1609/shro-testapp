@@ -88,8 +88,32 @@ def create_app(root: Path) -> Flask:
             "dashboard.html",
             username=session["username"],
             device_settings={
+                "pose": {key: value for key, value in cfg["pose"].items() if key != "model_path"},
                 "processing": cfg["processing"],
+                "logic": cfg["fall_logic"],
+                "model": url_for("device_asset", name="pose.task"),
+                "runtime": url_for("device_asset", name="vision_bundle.mjs"),
             },
         )
+
+    @app.get("/device-assets/<path:name>")
+    @login_required
+    def device_asset(name: str):
+        mime_types = {
+            "pose.task": "application/octet-stream",
+            "vision_bundle.mjs": "text/javascript",
+            "wasm/vision_wasm_module_internal.js": "text/javascript",
+            "wasm/vision_wasm_module_internal.wasm": "application/wasm",
+        }
+        if name not in mime_types:
+            return "Unknown device asset", 404
+        if name == "pose.task":
+            path = Path(cfg["pose"]["model_path"])
+        else:
+            path = root / "node_modules" / "@mediapipe" / "tasks-vision" / name
+        if not path.is_file():
+            logger.warning("Missing device detector asset %s. See README for setup.", name)
+            return "Device detector unavailable", 503
+        return send_file(path, mimetype=mime_types[name])
 
     return app
