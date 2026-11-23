@@ -1,3 +1,4 @@
+﻿import {FallDetector, observe} from './fall-logic.mjs';
 
 let model, detector, threshold, previous;
 
@@ -16,6 +17,7 @@ async function load(config) {
     outputSegmentationMasks: true,
   });
   threshold = pose.segmentation_threshold;
+  detector = new FallDetector(config.logic);
   self.postMessage({ready: true});
 }
 
@@ -23,10 +25,14 @@ function processFrame(frame, time) {
   const started = performance.now();
   // MediaPipe owns the mask for the duration of the callback.
   model.detectForVideo(frame, time, result => {
+    const points = result.landmarks[0] || [];
     const mask = result.segmentationMasks?.[0];
     const width = mask?.width || frame.width;
     const height = mask?.height || frame.height;
     const pixels = mask?.getAsFloat32Array();
+    const obs = observe(points, width, height, pixels, threshold, time / 1000, previous);
+    if (points.length) previous = obs;
+    const status = detector.update(obs);
     const image = new ImageData(width, height);
     const rgba = new Uint32Array(image.data.buffer);
     rgba.fill(0xff000000);
@@ -35,7 +41,7 @@ function processFrame(frame, time) {
         if (pixels[i] >= threshold) rgba[i] = 0xffffffff;
       }
     }
-    self.postMessage({image, latency_ms: performance.now() - started}, [image.data.buffer]);
+    self.postMessage({image, status, latency_ms: performance.now() - started}, [image.data.buffer]);
   });
 }
 
