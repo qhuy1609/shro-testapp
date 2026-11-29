@@ -1,3 +1,14 @@
+## What is included
+
+- Camera capture, MediaPipe pose estimation, silhouette rendering and fall detection in the current browser.
+- Flask registration, login and local delivery of the detector assets.
+- In-memory alerts for the last ten confirmed falls in the current tab.
+- Unit tests for geometry and the temporal state machine.
+
+## Why the detector does not use a single “180-degree angle” rule
+
+Two points alone do not define an internal body angle. A torso can instead be represented as a vector from the hip centre to the shoulder centre, then compared with the vertical axis. Upright posture is near 0 degrees from vertical; a horizontal torso is near 90 degrees. A single threshold also produces false alarms during lying down, stretching, picking up objects, or camera rotation. shro testapp therefore combines posture, body shape, vertical movement, floor-level position, and time persistence.
+
 ## Quick start
 
 Install Node.js with npm for the browser runtime. Recommended: Python 3.10 or 3.11. However, newer versions of Python will work.
@@ -46,3 +57,22 @@ python scripts/download_mediapipe_model.py
 
 After that, normal camera processing is local and does not need an internet connection.
 
+- `recovery_seconds`: stable safe posture needed before reset.
+- `cooldown_seconds`: suppresses duplicate alerts from the same fall.
+
+Thresholds are initial engineering values, not validated clinical cut-offs. Tune them against the proposed HDB simulation dataset and report confidence intervals, not only one accuracy number.
+
+## Research workflow
+
+The proposal targets:
+
+- sensitivity of at least 85%;
+pytest -q
+```
+
+## Known limitations
+
+- MediaPipe Pose is primarily a single-person pipeline in this configuration.
+- Occlusion, blankets, poor lighting, unusual camera angles, walking aids, and slow collapses can reduce accuracy.
+- A person intentionally lying on the floor may look like a fall after motion history is lost.
+- Camera movement invalidates fixed thresholds and should trigger recalibration.
