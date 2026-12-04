@@ -56,6 +56,8 @@ export class FallDetector {
     const c = this.config;
     const {timestamp: now, torso_angle_deg: angle, aspect_ratio: aspect,
            hip_y_norm: hip, downward_velocity: velocity} = obs;
+    this.recent = this.recent.filter(item => now - item.timestamp <= 1.25).slice(-44);
+    this.recent.push(obs);
     if (!obs.pose_found || obs.confidence < c.minimum_pose_confidence) {
       const missing = this.state === 'safe';
       return {state: missing ? 'no_pose' : this.state, score: 0, confirmed_now: false,
@@ -65,7 +67,9 @@ export class FallDetector {
                 + 0.25 * scale(aspect, c.aspect_ratio_start, c.aspect_ratio_full)
                 + 0.22 * scale(hip, c.hip_low_start, c.hip_low_full)
                 + 0.15 * scale(Math.max(0, velocity), c.downward_velocity_start, c.downward_velocity_full);
-    const candidate = score >= c.candidate_score;
+    const dynamic = this.recent.some(item => Math.max(0, item.downward_velocity) >= c.downward_velocity_start);
+    const floor = hip >= c.hip_low_start && angle >= c.torso_angle_start_deg;
+    const candidate = score >= c.candidate_score && (!c.require_dynamic_or_floor_evidence || dynamic || floor);
     let confirmed_now = false;
     let message = 'Normal posture';
     switch (this.state) {

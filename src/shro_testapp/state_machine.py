@@ -87,6 +87,10 @@ class FallStateMachine:
 
     def update(self, obs: FallObservation) -> FallDecision:
         now = obs.timestamp
+        while self.recent_velocity and now - self.recent_velocity[0][0] > VELOCITY_WINDOW_SECONDS:
+            self.recent_velocity.popleft()
+        self.recent_velocity.append((now, max(0.0, obs.downward_velocity)))
+
         if not obs.pose_found or obs.confidence < self.cfg.minimum_pose_confidence:
             if self.state == DetectorState.SAFE:
                 return FallDecision(DetectorState.NO_POSE, 0.0, reason="Pose unavailable")
@@ -94,7 +98,18 @@ class FallStateMachine:
             return FallDecision(self.state, 0.0, reason="Pose temporarily unavailable")
 
         score, components = self._score(obs)
-        candidate = score >= self.cfg.candidate_score
+        max_recent_velocity = max((v for _, v in self.recent_velocity), default=0.0)
+        dynamic_evidence = max_recent_velocity >= self.cfg.downward_velocity_start
+        floor_evidence = (
+            obs.hip_y_norm >= self.cfg.hip_low_start
+            and obs.torso_angle_deg >= self.cfg.torso_angle_start_deg
+        )
+        evidence_ok = (
+            not self.cfg.require_dynamic_or_floor_evidence
+            or dynamic_evidence
+            or floor_evidence
+        )
+        candidate = score >= self.cfg.candidate_score and evidence_ok
         confirmed_now = False
         reason = "Normal posture"
 
