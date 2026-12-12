@@ -1,0 +1,155 @@
+﻿#lab {
+  --line: #334155;
+  color: #e2e8f0;
+  overflow-wrap: anywhere;
+}
+#lab .hero {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+#lab .panel {
+  margin: 16px 0;
+  min-width: 0;
+}
+#lab h2,
+#lab h3 {
+  margin: 8px 0 16px;
+}
+#lab legend,
+#lab summary {
+  font-weight: 700;
+  padding: 8px 0;
+}
+#lab summary {
+  cursor: pointer;
+}
+#lab label {
+  display: grid;
+  gap: 6px;
+  font-size: 0.9rem;
+  color: #cbd5e1;
+  min-width: 0;
+}
+#lab input,
+#lab select {
+  width: 100%;
+  min-width: 0;
+  font-size: 16px;
+}
+#lab input[type='checkbox'] {
+  width: 22px;
+  vertical-align: middle;
+}
+#lab .fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 12px;
+  margin: 14px 0;
+}
+#lab #drop {
+  padding: 22px;
+  text-align: center;
+  cursor: pointer;
+  place-items: center;
+  font-weight: 700;
+  border: 2px dashed #6373a4;
+  border-radius: 12px;
+  background: #101933;
+}
+#lab #drop.over {
+  border-color: #86efac;
+}
+#lab #drop input {
+  max-width: 340px;
+}
+#lab small,
+#lab p {
+  color: #b8c0d9;
+  line-height: 1.5;
+  font-weight: 400;
+}
+#lab .warning,
+#lab #info {
+  color: #fbbf24;
+}
+#lab .clip {
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+  margin-top: 14px;
+}
+#lab .clip .controls {
+  align-items: center;
+  margin-top: 0;
+}
+#lab .clip strong {
+  flex: 1 1 160px;
+}
+#lab .clip select {
+  width: auto;
+}
+#lab .clip label:has(select) {
+  display: flex;
+  align-items: center;
+}
+#lab button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+#lab progress {
+  width: 100%;
+  height: 16px;
+  margin: 12px 0;
+  accent-color: #818cf8;
+}
+#lab .scroll {
+  overflow: auto;
+  max-height: 440px;
+  margin-top: 12px;
+}
+#lab table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.92rem;
+  font-variant-numeric: tabular-nums;
+}
+#lab th,
+#lab td {
+  text-align: left;
+  white-space: nowrap;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+}
+#lab th {
+  background: #202b44;
+  position: sticky;
+  top: 0;
+}
+#lab .error {
+  color: #fda4af;
+}
+#lab pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#lab #downloads a {
+  padding: 10px;
+}
+#lab #downloads a:last-child {
+  color: white;
+  background: #4f46e5;
+  border-radius: 10px;
+}
+#lab #results label {
+  display: block;
+}
+#lab #metrics table {
+  max-width: 490px;
+}
+@media (max-width: 500px) {
+  #lab .panel {
+    padding: 12px;
+  }
+  #lab #drop {
+    padding: 12px;
+  }
+}

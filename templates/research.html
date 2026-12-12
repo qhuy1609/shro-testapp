@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Research testing · shro testapp{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='research.css') }}">
+  <div class="hero">
+    <div><h1>Research testing</h1><p>Python · MediaPipe Pose Landmarker · Video timestamps</p></div>
+  </div>
+  <p class="warning">Research uploads send original video to the Flask computer for local processing. Live monitoring keeps video in the browser. Use consented clips and coded IDs. Only measurements and metadata are available for export.</p>
+{% endblock %}

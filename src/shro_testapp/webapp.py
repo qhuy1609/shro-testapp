@@ -19,6 +19,7 @@ from flask import (
 )
 
 from .config import load_config
+from .research_web import install_research
 from .storage import LocalStore
 
 logger = logging.getLogger(__name__)
@@ -43,6 +44,7 @@ def create_app(root: Path) -> Flask:
 
     store = LocalStore(instance / "shro_testapp.db")
 
+    reserved, researcher_login, forget_batch = install_research(app, cfg)
 
     def login_required(view: Callable):
         @wraps(view)
@@ -58,6 +60,9 @@ def create_app(root: Path) -> Flask:
         if request.method == "POST":
             username = request.form.get("username", "")
             password = request.form.get("password", "")
+            if reserved and username.strip().lower() == reserved:
+                flash("Choose another username.", "error")
+                return render_template("register.html")
             if store.create_user(username, password):
                 flash("Account created. You can log in now.", "success")
                 return redirect(url_for("login"))
@@ -69,7 +74,10 @@ def create_app(root: Path) -> Flask:
         if request.method == "POST":
             username = request.form.get("username", "")
             password = request.form.get("password", "")
-            if store.authenticate(username, password):
+            if researcher_login(username, password):
+                return redirect(url_for("research"))
+            if username.strip().lower() != reserved and store.authenticate(username, password):
+                forget_batch()
                 session.clear()
                 session["username"] = username.strip().lower()
                 return redirect(url_for("dashboard"))
@@ -78,12 +86,15 @@ def create_app(root: Path) -> Flask:
 
     @app.route("/logout")
     def logout():
+        forget_batch()
         session.clear()
         return redirect(url_for("login"))
 
     @app.route("/")
     @login_required
     def dashboard():
+        if session.get("researcher"):
+            return redirect(url_for("research"))
         return render_template(
             "dashboard.html",
             username=session["username"],
