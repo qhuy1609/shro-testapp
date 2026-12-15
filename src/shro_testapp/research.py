@@ -1,0 +1,142 @@
+"""Offline experiments. Only numeric observations and trial metadata survive decoding."""
+
+import csv
+import hashlib
+import io
+import json
+import math
+import platform
+import time
+import zipfile
+from collections import Counter
+from dataclasses import asdict
+from importlib.metadata import version
+from pathlib import Path
+from statistics import fmean, median
+
+import av
+import numpy as np
+
+from . import __version__
+from .pipeline import FallDetectionPipeline
+from .state_machine import (
+    SCORE_WEIGHTS,
+    VELOCITY_WINDOW_FRAMES,
+    VELOCITY_WINDOW_SECONDS,
+    LogicConfig,
+)
+
+PIPELINE = "Python FallDetectionPipeline / MediaPipe Tasks VIDEO"
+MAX_FRAMES = 100000
+
+
+class InvalidTrial(ValueError):
+    pass
+
+
+class Cancelled(Exception):
+    pass
+
+
+def configuration(cfg):
+    settings = {
+        key: dict(cfg[key]) for key in ("pose", "person_detector", "processing", "fall_logic")
+    }
+    for section in ("pose", "person_detector"):
+        path = Path(settings[section]["model_path"])
+        settings[section]["model_path"] = path.name
+        if section == "pose" or settings[section]["use_yolo"]:
+            settings[section]["sha256"] = (
+                hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+            )
+    settings["fall_logic"] = asdict(LogicConfig.from_dict(cfg["fall_logic"]))
+    settings["weights"] = SCORE_WEIGHTS
+    settings["velocity_window"] = dict(
+        seconds=VELOCITY_WINDOW_SECONDS, frames=VELOCITY_WINDOW_FRAMES
+    )
+    source = hashlib.sha256()
+    for module in ("geometry", "pose", "pipeline", "models", "state_machine", "person", "research"):
+        source.update(Path(__file__).with_name(module + ".py").read_bytes())
+    settings["effective_processing"] = dict(process_every_n_frames=1, max_fps=None)
+    settings["pose"]["backend"] = "MediaPipe Tasks VIDEO"
+    settings["pose"].update(running_mode="VIDEO", num_poses=1, output_segmentation_masks=True)
+    return dict(
+        application_version=__version__,
+        pipeline=PIPELINE,
+        model_version=version("mediapipe"),
+        detector_source_sha256=source.hexdigest(),
+        numpy=np.__version__,
+        python=platform.python_version(),
+        platform=platform.platform(),
+        pyav=av.__version__,
+        detection=settings,
+        timestamp="presentation time relative to first video frame",
+        sampling="All decoded frames; live rate limits disabled",
+        segmentation=True,
+    )
+
+
+def video_format(file, filename):
+    ext = Path(filename).suffix.lower()
+    header = file.read(16)
+    file.seek(0)
+    valid = {
+        ".avi": header.startswith(b"RIFF") and header[8:12] == b"AVI ",
+        ".webm": header.startswith(b"\x1aE\xdf\xa3"),
+        ".mp4": header[4:8] == b"ftyp",
+        ".mov": header[4:8] in (b"ftyp", b"moov", b"mdat", b"wide"),
+    }
+    if not valid[ext]:
+        raise InvalidTrial("Invalid video header or extension.")
+    formats = {".mp4": "mov", ".mov": "mov", ".avi": "avi", ".webm": "matroska"}
+    return formats[ext]
+
+
+def process_video(file, cfg, row, cancelled, budget):
+    """Decode the bounded upload in memory with a new detector per trial."""
+    decoder = video_format(file, row["filename"])
+    with av.open(
+        file, mode="r", format=decoder, options={"protocol_whitelist": "pipe"}
+    ) as video:
+        if not video.streams.video:
+            raise InvalidTrial("No video stream.")
+        stream = video.streams.video[0]
+        if not 0 < stream.width * stream.height <= 4096 * 2160:
+            raise InvalidTrial("Invalid dimensions or resolution above 4K.")
+        if not Path(cfg["pose"]["model_path"]).is_file():
+            raise InvalidTrial("Missing pose model. Run scripts/download_mediapipe_model.py.")
+        pipeline = FallDetectionPipeline(cfg)
+        try:
+            if (
+                pipeline.pose.mode != "tasks"
+                or pipeline.person.enabled != cfg["person_detector"]["use_yolo"]
+            ):
+                raise InvalidTrial("Configured model backend unavailable.")
+            start = time.perf_counter()
+            first = previous = None
+            count = 0
+            for frame in video.decode(stream):
+                if cancelled.is_set():
+                    raise Cancelled()
+                if count >= min(18000, budget):
+                    raise InvalidTrial("Frame limit reached. Split the clip or batch.")
+                if frame.pts is None or not frame.time_base or frame.is_corrupt:
+                    raise InvalidTrial("Corrupt frame or missing presentation timestamp.")
+                pts = frame.pts * frame.time_base
+                if first is None:
+                    first = pts
+                timestamp = float(pts - first)
+                if previous is not None and round(timestamp * 1000) <= round(previous * 1000):
+                    raise InvalidTrial(
+                        "Non-increasing presentation timestamps at millisecond precision."
+                    )
+                previous = timestamp
+                if frame.width * frame.height > 4096 * 2160:
+                    raise InvalidTrial("Frame exceeds 4K.")
+                result = pipeline.process(frame.to_ndarray(format="bgr24"), timestamp=timestamp)
+                count += 1
+                yield result
+        finally:
+            pipeline.close()
+
+
