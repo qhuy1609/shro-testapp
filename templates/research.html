@@ -2,8 +2,46 @@
 {% block title %}Research testing · shro testapp{% endblock %}
 {% block content %}
 <link rel="stylesheet" href="{{ url_for('static', filename='research.css') }}">
+<div id="lab" data-token="{{ session.csrf }}" data-limit="{{ limit }}" data-max="{{ max_clips }}" data-api="{{ url_for('begin') }}">
   <div class="hero">
     <div><h1>Research testing</h1><p>Python · MediaPipe Pose Landmarker · Video timestamps</p></div>
+    <div class="controls">
+    </div>
   </div>
   <p class="warning">Research uploads send original video to the Flask computer for local processing. Live monitoring keeps video in the browser. Use consented clips and coded IDs. Only measurements and metadata are available for export.</p>
+  <form id="experiment">
+    <fieldset class="panel" id="setup">
+      <legend>Trial setup</legend>
+      <label id="drop">Drop videos here or choose files
+        <input id="videos" type="file" multiple accept=".mp4,.mov,.avi,.webm">
+        <small>MP4, MOV, AVI, WEBM · Recommended 8–12 seconds · {{ max_clips }} clips · {{ limit // 1048576 }} MiB per clip</small>
+      </label>
+      <div class="fields">
+        <label>Experiment name<input id="name" maxlength="120"></label>
+      </div>
+      <details open><summary>Batch labels</summary>
+        <div id="bulk" class="fields"></div>
+        <button class="secondary" id="apply" type="button">Apply filled fields to all clips</button>
+      </details>
+      <div class="controls"><strong id="count">No clips selected</strong><button id="clear" type="button" class="secondary">Clear clips</button></div>
+      <div id="clips"></div>
+    </fieldset>
+    <div class="controls">
+      <button id="run" disabled>Start batch</button>
+      <button type="button" class="secondary" id="cancel" disabled>Cancel</button>
+    </div>
+  </form>
+  <p id="info" role="alert"></p>
+  <div id="progress" hidden class="panel">
+    <strong id="current" role="status"></strong>
+    <progress id="meter"></progress>
+    <div id="counts"></div><div id="errors" class="warning"></div>
+  </div>
+  <section id="results" hidden>
+    <div class="hero"><h2>Batch results</h2></div>
+    <div id="trials"></div>
+    <details class="panel"><summary>Processing configuration</summary><pre id="settings"></pre></details>
+  </section>
+</div>
+<script type="module" src="{{ url_for('static', filename='research.js') }}"></script>
 {% endblock %}

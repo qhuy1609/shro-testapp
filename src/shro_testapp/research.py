@@ -76,6 +76,35 @@ def configuration(cfg):
     )
 
 
+def metadata(item):
+    allowed = ("filename", "ground_truth")
+    if not isinstance(item, dict) or any(
+        key not in allowed or not isinstance(value, str) or len(value) > 240
+        for key, value in item.items()
+    ):
+        raise InvalidTrial("Metadata must contain short text fields (240 characters maximum).")
+    name = item.get("filename", "")
+    if not name or any(ord(c) < 32 or c in "/\\:" for c in name):
+        raise InvalidTrial("Invalid filename.")
+    ext = Path(name).suffix.lower()
+    if ext not in (".mp4", ".mov", ".avi", ".webm"):
+        raise InvalidTrial("Choose MP4, MOV, AVI or WEBM.")
+    label = item.get("ground_truth", "").strip().lower()
+    if label not in ("fall", "non-fall"):
+        raise InvalidTrial("Choose Fall or Non-fall.")
+    return dict(filename=name, ground_truth=label)
+
+
+def classify(row, frames, duration, seconds):
+    alerts = [f[0] for f in frames if f[1]]
+    first = alerts[0] if alerts else None
+    row.update(
+        status="completed",
+        frame_count=len(frames),
+        predicted_label="fall" if alerts else "non-fall",
+    )
+
+
 def video_format(file, filename):
     ext = Path(filename).suffix.lower()
     header = file.read(16)
@@ -92,7 +121,7 @@ def video_format(file, filename):
     return formats[ext]
 
 
-def process_video(file, cfg, row, cancelled, budget):
+def process_video(file, cfg, row, frames, cancelled, budget):
     """Decode the bounded upload in memory with a new detector per trial."""
     decoder = video_format(file, row["filename"])
     with av.open(
@@ -114,11 +143,10 @@ def process_video(file, cfg, row, cancelled, budget):
                 raise InvalidTrial("Configured model backend unavailable.")
             start = time.perf_counter()
             first = previous = None
-            count = 0
             for frame in video.decode(stream):
                 if cancelled.is_set():
                     raise Cancelled()
-                if count >= min(18000, budget):
+                if len(frames) >= min(18000, budget):
                     raise InvalidTrial("Frame limit reached. Split the clip or batch.")
                 if frame.pts is None or not frame.time_base or frame.is_corrupt:
                     raise InvalidTrial("Corrupt frame or missing presentation timestamp.")
@@ -134,8 +162,28 @@ def process_video(file, cfg, row, cancelled, budget):
                 if frame.width * frame.height > 4096 * 2160:
                     raise InvalidTrial("Frame exceeds 4K.")
                 result = pipeline.process(frame.to_ndarray(format="bgr24"), timestamp=timestamp)
-                count += 1
-                yield result
+                frames.append((timestamp * 1000, result.decision.confirmed_now))
+                last_length = float(frame.duration * frame.time_base) if frame.duration else None
+            seconds = time.perf_counter() - start
+            if cancelled.is_set():
+                raise Cancelled()
+            if not frames:
+                raise InvalidTrial("No decoded frames.")
+            # AVI can count empty time slots as frames when presentation times have gaps.
+            if decoder == "mov" and stream.frames and len(frames) < stream.frames:
+                raise InvalidTrial("Truncated clip: fewer frames decoded than declared.")
+            duration = None
+            if last_length and last_length > 0:
+                duration = (previous + last_length) * 1000
+            elif stream.duration:
+                duration = float(stream.duration * stream.time_base) * 1000
+            if duration is not None and duration < previous * 1000:
+                raise InvalidTrial("Duration contradicts presentation timestamps.")
+            if duration is None:
+                row["warning"] = "Duration unavailable. Check the source timestamps."
+            elif duration < 8000:
+                row["warning"] = "Short clip: less than 8 seconds."
+            classify(row, frames, duration, seconds)
         finally:
             pipeline.close()
 
