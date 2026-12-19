@@ -175,7 +175,7 @@ def install_research(app, cfg):
                     {
                         k: v[:240]
                         for k, v in item.items()
-                        if k in ("filename", "ground_truth")
+                        if k in ("filename", "ground_truth", "participant_id", "activity")
                         and isinstance(v, str)
                     }
                 )

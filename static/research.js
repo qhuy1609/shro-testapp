@@ -1,8 +1,18 @@
+import {parseCsv} from './parse-csv.js';
 const el = (id) => document.getElementById(id);
 const lab = el('lab').dataset;
 const clips = new Map();
 const fields = {
   ground_truth: 'Ground truth',
+  activity: 'Activity',
+  participant_id: 'Participant ID',
+  lighting: 'Lighting',
+  camera_angle: 'Camera angle',
+  distance_m: 'Distance (m)',
+  condition: 'Other condition',
+  notes: 'Notes',
+  onset_ms: 'Onset (ms)',
+  end_ms: 'End (ms)',
 };
 
 function node(tag, text) {
@@ -25,6 +35,14 @@ function input(key) {
   control.name = key;
   label.append(control);
   return label;
+}
+
+function annotations(row) {
+  for (const key of ['onset_ms', 'end_ms']) {
+    const control = row.querySelector('[name=' + key + ']');
+    control.disabled = row.querySelector('select').value !== 'fall';
+    if (control.disabled) control.value = '';
+  }
 }
 
 function count() {
@@ -80,10 +98,17 @@ function addFiles(files) {
     preview.src = url;
     const label = input('ground_truth');
     label.querySelector('select').required = true;
+    label.onchange = () => annotations(row);
     header.append(node('strong', file.name), duration, label, remove);
-    row.append(header);
+    const more = node('details');
+    const inputs = node('div');
+    inputs.className = 'fields';
+    for (const key of Object.keys(fields).slice(1)) inputs.append(input(key));
+    more.append(node('summary', 'Conditions and annotations'), inputs);
+    row.append(header, more);
     el('clips').append(row);
     clips.set(file.name, { file, row });
+    annotations(row);
   }
   el('info').textContent = errors.length ? 'Skipped: ' + errors.join(', ') : '';
   count();
@@ -93,6 +118,7 @@ function apply(row, values) {
   for (const control of row.querySelectorAll('input,select')) {
     if (Object.hasOwn(values, control.name)) control.value = values[control.name];
   }
+  annotations(row);
 }
 
 function values(row) {
@@ -130,6 +156,41 @@ drop.ondrop = (event) => {
 // Parse quoted commas, escaped quotes, CRLF and embedded line breaks without a CDN.
 
 
+el('manifest').onchange = async (event) => {
+  const file = event.target.files[0];
+  if (!file) return;
+  event.target.value = '';
+  try {
+    if (file.size > 512 * 1024) throw Error('Manifest exceeds 512 KiB.');
+    const [headers, ...rows] = parseCsv(await file.text());
+    if (
+      !headers?.includes('filename') ||
+      new Set(headers).size !== headers.length ||
+      headers.some((k) => k !== 'filename' && !Object.hasOwn(fields, k))
+    )
+      throw Error('Use the CSV template column names.');
+    const entries = new Map();
+    for (const row of rows) {
+      if (row.length !== headers.length) throw Error('CSV column count mismatch.');
+      const data = Object.fromEntries(headers.map((k, i) => [k, row[i]]));
+      if (row.some((value) => value.length > 240))
+        throw Error('CSV values must be 240 characters or fewer.');
+      if (!clips.has(data.filename) || entries.has(data.filename))
+        throw Error('Unmatched or duplicate filename: ' + data.filename);
+      if ('ground_truth' in data) {
+        data.ground_truth = data.ground_truth.toLowerCase();
+        if (!['fall', 'non-fall'].includes(data.ground_truth))
+          throw Error('Expected Fall or Non-fall for ' + data.filename);
+      }
+      entries.set(data.filename, data);
+    }
+    if (el('setup').disabled) return;
+    for (const [name, data] of entries) apply(clips.get(name).row, data);
+    el('info').textContent = entries.size + ' matching annotations imported.';
+  } catch (error) {
+    el('info').textContent = error.message;
+  }
+};
 let path, cancelled;
 async function api(url, body) {
   const options = { headers: { 'X-Research-Token': lab.token } };

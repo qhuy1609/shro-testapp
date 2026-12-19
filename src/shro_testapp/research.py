@@ -26,6 +26,15 @@ from .state_machine import (
     LogicConfig,
 )
 
+META = (
+    "participant_id",
+    "activity",
+    "lighting",
+    "camera_angle",
+    "distance_m",
+    "condition",
+    "notes",
+)
 PIPELINE = "Python FallDetectionPipeline / MediaPipe Tasks VIDEO"
 MAX_FRAMES = 100000
 
@@ -77,7 +86,7 @@ def configuration(cfg):
 
 
 def metadata(item):
-    allowed = ("filename", "ground_truth")
+    allowed = ("filename", "ground_truth", *META, "onset_ms", "end_ms")
     if not isinstance(item, dict) or any(
         key not in allowed or not isinstance(value, str) or len(value) > 240
         for key, value in item.items()
@@ -92,7 +101,28 @@ def metadata(item):
     label = item.get("ground_truth", "").strip().lower()
     if label not in ("fall", "non-fall"):
         raise InvalidTrial("Choose Fall or Non-fall.")
-    return dict(filename=name, ground_truth=label)
+    row = {k: item.get(k, "").strip() for k in META}
+    row.update(filename=name, ground_truth=label)
+    for key in ("distance_m", "onset_ms", "end_ms"):
+        raw = item.get(key, "").strip()
+        row[key] = None
+        if raw:
+            try:
+                value = float(raw)
+            except ValueError:
+                raise InvalidTrial(f"Invalid {key}.") from None
+            if not math.isfinite(value) or value < 0 or (key == "distance_m" and value == 0):
+                raise InvalidTrial(f"Invalid {key}.")
+            if key != "distance_m" and label != "fall":
+                raise InvalidTrial("Only fall clips accept annotations.")
+            row[key] = value
+    if (
+        row["end_ms"] is not None
+        and row["onset_ms"] is not None
+        and row["end_ms"] < row["onset_ms"]
+    ):
+        raise InvalidTrial("End precedes onset.")
+    return row
 
 
 def classify(row, frames, duration, seconds):
@@ -183,6 +213,11 @@ def process_video(file, cfg, row, frames, cancelled, budget):
                 row["warning"] = "Duration unavailable. Check the source timestamps."
             elif duration < 8000:
                 row["warning"] = "Short clip: less than 8 seconds."
+            for key in ("onset_ms", "end_ms"):
+                if row[key] is not None and row[key] > (
+                    duration if duration is not None else previous * 1000
+                ):
+                    raise InvalidTrial(f"{key} exceeds the clip timeline.")
             classify(row, frames, duration, seconds)
         finally:
             pipeline.close()

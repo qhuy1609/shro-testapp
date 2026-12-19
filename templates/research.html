@@ -6,6 +6,7 @@
   <div class="hero">
     <div><h1>Research testing</h1><p>Python · MediaPipe Pose Landmarker · Video timestamps</p></div>
     <div class="controls">
+      <a href="{{ url_for('static', filename='manifest.csv') }}" download>CSV template</a>
     </div>
   </div>
   <p class="warning">Research uploads send original video to the Flask computer for local processing. Live monitoring keeps video in the browser. Use consented clips and coded IDs. Only measurements and metadata are available for export.</p>
@@ -18,13 +19,15 @@
       </label>
       <div class="fields">
         <label>Experiment name<input id="name" maxlength="120"></label>
+        <label>Import CSV by filename<input type="file" id="manifest" accept=".csv"></label>
       </div>
-      <details open><summary>Batch labels</summary>
+      <details open><summary>Batch labels and conditions</summary>
         <div id="bulk" class="fields"></div>
         <button class="secondary" id="apply" type="button">Apply filled fields to all clips</button>
       </details>
       <div class="controls"><strong id="count">No clips selected</strong><button id="clear" type="button" class="secondary">Clear clips</button></div>
       <div id="clips"></div>
+      <p>Enter optional fall onset and end times in milliseconds from the first frame. Leave missing annotations blank. Export results before starting a new batch.</p>
     </fieldset>
     <div class="controls">
       <button id="run" disabled>Start batch</button>
