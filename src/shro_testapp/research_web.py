@@ -209,6 +209,7 @@ def install_research(app, cfg):
             if row["status"] != "completed":
                 row["frame_count"] = len(frames)
             with lock:
+                job.frames.extend(frames)
                 job.rows.append(row)
                 job.busy = False
                 if job.owner not in sessions:

@@ -125,14 +125,51 @@ def metadata(item):
     return row
 
 
+def frame_row(trial_id, index, result, elapsed):
+    obs, decision = result.observation, result.decision
+    return dict(
+        trial_id=trial_id,
+        frame_index=index,
+        timestamp_ms=obs.timestamp * 1000,
+        score=decision.score,
+        torso_angle_deg=obs.torso_angle_deg if result.has_center else None,
+        aspect_ratio=obs.aspect_ratio if result.has_box else None,
+        hip_y_norm=obs.hip_y_norm if result.has_center else None,
+        downward_velocity=obs.downward_velocity if result.has_velocity else None,
+        pose_confidence=obs.confidence if obs.pose_found else None,
+        pose_available=obs.pose_found,
+        state=decision.state.value,
+        confirmed_now=decision.confirmed_now,
+        latency_ms=elapsed,
+    )
+
+
 def classify(row, frames, duration, seconds):
-    alerts = [f[0] for f in frames if f[1]]
+    alerts = [f["timestamp_ms"] for f in frames if f["confirmed_now"]]
     first = alerts[0] if alerts else None
+    onset = row["onset_ms"]
+    positive = row["ground_truth"] == "fall"
+    scores = [f["score"] for f in frames]
+    latencies = [f["latency_ms"] for f in frames]
     row.update(
         status="completed",
-        frame_count=len(frames),
         predicted_label="fall" if alerts else "non-fall",
+        max_score=max(scores),
+        mean_score=fmean(scores),
+        first_alert_ms=first,
+        delay_ms=first - onset
+        if first is not None and onset is not None and first >= onset
+        else None,
+        alerts=len(alerts),
+        processing_fps=len(frames) / seconds if seconds > 0 else None,
+        median_latency_ms=median(latencies),
+        p95_latency_ms=float(np.percentile(latencies, 95)),
+        pose_success_rate=fmean(f["pose_available"] for f in frames),
+        duration_ms=duration,
+        frame_count=len(frames),
     )
+    if first is not None and onset is not None and first < onset:
+        row["warning"] = row.get("warning", "") + " First alert precedes onset. Delay excluded."
 
 
 def video_format(file, filename):
@@ -191,8 +228,13 @@ def process_video(file, cfg, row, frames, cancelled, budget):
                 previous = timestamp
                 if frame.width * frame.height > 4096 * 2160:
                     raise InvalidTrial("Frame exceeds 4K.")
+                started = time.perf_counter()
                 result = pipeline.process(frame.to_ndarray(format="bgr24"), timestamp=timestamp)
-                frames.append((timestamp * 1000, result.decision.confirmed_now))
+                frames.append(
+                    frame_row(
+                        row["trial_id"], len(frames), result, (time.perf_counter() - started) * 1000
+                    )
+                )
                 last_length = float(frame.duration * frame.time_base) if frame.duration else None
             seconds = time.perf_counter() - start
             if cancelled.is_set():

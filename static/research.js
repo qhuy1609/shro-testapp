@@ -273,7 +273,7 @@ el('experiment').onsubmit = async (event) => {
     }
     el('cancel').disabled = true;
     const data = await api(path + '/results');
-    const results = data.trials.map(r => node('p', r.filename + ' - ' + (r.predicted_label || r.status)));
+    const results = data.trials.map(r => node('p', r.filename + ' - ' + ([r.predicted_label, r.frame_count, r.delay_ms, r.median_latency_ms].join(" / "))));
     el('trials').replaceChildren(...results);
     el('results').hidden = false;
     el('current').textContent = data.cancelled ? 'Batch cancelled' : 'Batch complete';
