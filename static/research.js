@@ -14,6 +14,9 @@ const fields = {
   onset_ms: 'Onset (ms)',
   end_ms: 'End (ms)',
 };
+let path,
+  cancelled,
+  trials = [];
 
 function node(tag, text) {
   const element = document.createElement(tag);
@@ -191,7 +194,6 @@ el('manifest').onchange = async (event) => {
     el('info').textContent = error.message;
   }
 };
-let path, cancelled;
 async function api(url, body) {
   const options = { headers: { 'X-Research-Token': lab.token } };
   if (body !== undefined) {
@@ -213,6 +215,118 @@ async function api(url, body) {
   return response.json();
 }
 
+const rates = [
+  'accuracy',
+  'sensitivity',
+  'specificity',
+  'precision',
+  'f1',
+  'false_positive_rate',
+  'pose_success_rate',
+];
+function display(key, value) {
+  if (value == null || value === '') return '—';
+  if (rates.includes(key)) return (100 * value).toFixed(2) + '%';
+  if (typeof value === 'number') return Number(value.toFixed(3));
+  return value;
+}
+function table(id, rows, keys) {
+  const parent = el(id);
+  parent.replaceChildren();
+  if (!rows.length) {
+    parent.textContent = 'No matching trials or sufficient groups.';
+    return;
+  }
+  const wrapper = node('div');
+  wrapper.className = 'scroll';
+  const grid = node('table');
+  const head = grid.createTHead().insertRow();
+  for (const key of keys) head.append(node('th', key.replaceAll('_', ' ')));
+  const body = grid.createTBody();
+  for (const row of rows) {
+    const tr = body.insertRow();
+    if (['FP', 'FN'].includes(row.classification) || row.error) tr.className = 'error';
+    for (const key of keys) tr.insertCell().textContent = display(key, row[key]);
+  }
+  wrapper.append(grid);
+  parent.append(wrapper);
+}
+
+function review() {
+  const selected = trials.filter(
+    (r) => !el('mistakes').checked || ['FP', 'FN'].includes(r.classification),
+  );
+  table('trials', selected, [
+    'filename',
+    'ground_truth',
+    'predicted_label',
+    'classification',
+    'error',
+    'warning',
+    'activity',
+    'participant_id',
+    'max_score',
+    'mean_score',
+    'alerts',
+    'first_alert_ms',
+    'onset_ms',
+    'end_ms',
+    'delay_ms',
+    'processing_fps',
+    'median_latency_ms',
+    'p95_latency_ms',
+    'pose_success_rate',
+    'duration_ms',
+    'frame_count',
+    'lighting',
+    'camera_angle',
+    'distance_m',
+    'condition',
+    'notes',
+    'status',
+    'trial_id',
+  ]);
+}
+el('mistakes').onchange = review;
+
+function results(data) {
+  trials = data.trials;
+  const [all, ...groups] = data.metrics;
+  table(
+    'matrix',
+    [
+      {
+        'Ground truth': 'Fall',
+        'Predicted fall': 'TP · ' + all.TP,
+        'Predicted non-fall': 'FN · ' + all.FN,
+      },
+      {
+        'Ground truth': 'Non-fall',
+        'Predicted fall': 'FP · ' + all.FP,
+        'Predicted non-fall': 'TN · ' + all.TN,
+      },
+    ],
+    ['Ground truth', 'Predicted fall', 'Predicted non-fall'],
+  );
+  const metrics = [
+    'completed',
+    'failed',
+    ...rates.slice(0, 6),
+    'median_delay_ms',
+    'delay_count',
+    'median_latency_ms',
+    'p95_latency_ms',
+  ];
+  table(
+    'metrics',
+    metrics.map((k) => ({ Metric: k.replaceAll('_', ' '), Value: display(k, all[k]) })),
+    ['Metric', 'Value'],
+  );
+  table('groups', groups, ['group', 'value', ...metrics, 'TP', 'TN', 'FP', 'FN']);
+  el('mistakes').checked = false;
+  review();
+  el('results').hidden = false;
+}
 
 el('cancel').onclick = async () => {
   cancelled = true;
@@ -229,7 +343,7 @@ el('experiment').onsubmit = async (event) => {
   event.preventDefault();
   if (
     !el('results').hidden &&
-    !confirm('Replace these measurements?')
+    !confirm('Replace these measurements? Download them before continuing.')
   )
     return;
   const entries = Array.from(clips.values());
@@ -273,10 +387,9 @@ el('experiment').onsubmit = async (event) => {
     }
     el('cancel').disabled = true;
     const data = await api(path + '/results');
-    const results = data.trials.map(r => node('p', r.filename + ' - ' + ([r.predicted_label, r.frame_count, r.delay_ms, r.median_latency_ms].join(" / "))));
-    el('trials').replaceChildren(...results);
-    el('results').hidden = false;
     el('current').textContent = data.cancelled ? 'Batch cancelled' : 'Batch complete';
+    results(data);
+    el('results').scrollIntoView();
   } catch (error) {
     el('current').textContent = 'Batch interrupted';
     el('info').textContent = error.message;

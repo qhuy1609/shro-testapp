@@ -19,6 +19,7 @@ from .research import (
     PIPELINE,
     Cancelled,
     InvalidTrial,
+    breakdown,
     configuration,
     metadata,
     process_video,
@@ -42,6 +43,9 @@ class Batch:
     def finished(self):
         return self.cancelled.is_set() or len(self.rows) == len(self.clips)
 
+    @property
+    def metrics(self):
+        return list(breakdown(self.rows, self.frames))
 
 
 def install_research(app, cfg):
@@ -233,6 +237,6 @@ def install_research(app, cfg):
         job = owned(batch_id)
         if job.busy or not job.finished:
             abort(409)
-        return jsonify(trials=job.rows, cancelled=job.cancelled.is_set())
+        return jsonify(trials=job.rows, metrics=job.metrics, cancelled=job.cancelled.is_set())
 
     return username, login, forget

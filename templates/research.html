@@ -42,7 +42,9 @@
   </div>
   <section id="results" hidden>
     <div class="hero"><h2>Batch results</h2></div>
-    <div id="trials"></div>
+    <div class="panel"><h3>Confusion matrix</h3><p>Only completed clips contribute to classification. Delay uses the first confirmed alert at or after the annotated onset. Earlier first alerts are excluded from delay.</p><div id="matrix"></div><div id="metrics"></div></div>
+    <div class="panel"><h3>Activity and conditions</h3><p>Groups need at least two completed trials. A dash means the measure is unavailable.</p><div id="groups"></div></div>
+    <div class="panel"><h3>Trial review</h3><label><input type="checkbox" id="mistakes"> Show only false positives and false negatives</label><div id="trials"></div></div>
     <details class="panel"><summary>Processing configuration</summary><pre id="settings"></pre></details>
   </section>
 </div>

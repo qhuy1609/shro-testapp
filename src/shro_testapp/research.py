@@ -154,6 +154,7 @@ def classify(row, frames, duration, seconds):
     row.update(
         status="completed",
         predicted_label="fall" if alerts else "non-fall",
+        classification=("T" if positive == bool(alerts) else "F") + ("P" if alerts else "N"),
         max_score=max(scores),
         mean_score=fmean(scores),
         first_alert_ms=first,
@@ -263,5 +264,48 @@ def process_video(file, cfg, row, frames, cancelled, budget):
             classify(row, frames, duration, seconds)
         finally:
             pipeline.close()
+
+
+def ratio(n, d):
+    return n / d if d else None
+
+
+def summary(rows, frames):
+    valid = [r for r in rows if r["status"] == "completed"]
+    counts = Counter(r["classification"] for r in valid)
+    tp, tn, fp, fn = (counts[k] for k in ("TP", "TN", "FP", "FN"))
+    delays = [r["delay_ms"] for r in valid if r["delay_ms"] is not None]
+    ids = {r["trial_id"] for r in valid}
+    times = [f["latency_ms"] for f in frames if f["trial_id"] in ids]
+    return dict(
+        completed=len(valid),
+        failed=len(rows) - len(valid),
+        TP=tp,
+        TN=tn,
+        FP=fp,
+        FN=fn,
+        accuracy=ratio(tp + tn, len(valid)),
+        sensitivity=ratio(tp, tp + fn),
+        specificity=ratio(tn, tn + fp),
+        precision=ratio(tp, tp + fp),
+        f1=ratio(2 * tp, 2 * tp + fp + fn),
+        false_positive_rate=ratio(fp, fp + tn),
+        delay_count=len(delays),
+        median_delay_ms=median(delays) if delays else None,
+        median_latency_ms=median(times) if times else None,
+        p95_latency_ms=float(np.percentile(times, 95)) if times else None,
+    )
+
+
+def breakdown(rows, frames):
+    yield dict(group="overall", value="all", **summary(rows, frames))
+    for key in ("activity", "lighting", "camera_angle", "distance_m", "condition"):
+        groups = {}
+        for row in rows:
+            if row.get(key) and row["status"] == "completed":
+                groups.setdefault(row[key], []).append(row)
+        for value, group in groups.items():
+            if len(group) >= 2:
+                yield dict(group=key, value=value, **summary(group, frames))
 
 
