@@ -35,6 +35,47 @@ META = (
     "condition",
     "notes",
 )
+TRIAL = (
+    "trial_id",
+    "filename",
+    "ground_truth",
+    *META,
+    "onset_ms",
+    "end_ms",
+    "status",
+    "error",
+    "warning",
+    "predicted_label",
+    "classification",
+    "max_score",
+    "mean_score",
+    "first_alert_ms",
+    "delay_ms",
+    "alerts",
+    "processing_fps",
+    "median_latency_ms",
+    "p95_latency_ms",
+    "pose_success_rate",
+    "duration_ms",
+    "frame_count",
+    "pipeline",
+    "configuration",
+)
+FRAME = (
+    "trial_id",
+    "frame_index",
+    "timestamp_ms",
+    "score",
+    "torso_angle_deg",
+    "aspect_ratio",
+    "hip_y_norm",
+    "downward_velocity",
+    "pose_confidence",
+    "pose_available",
+    "state",
+    "confirmed_now",
+    "latency_ms",
+)
 PIPELINE = "Python FallDetectionPipeline / MediaPipe Tasks VIDEO"
 MAX_FRAMES = 100000
 
@@ -309,3 +350,37 @@ def breakdown(rows, frames):
                 yield dict(group=key, value=value, **summary(group, frames))
 
 
+def csv_bytes(columns, rows):
+    output = io.StringIO(newline="")
+    writer = csv.DictWriter(output, fieldnames=columns, extrasaction="ignore")
+    writer.writeheader()
+    for row in rows:
+        safe = {}
+        for key in columns:
+            value = row.get(key)
+            if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
+                value = "'" + value
+            safe[key] = value
+        writer.writerow(safe)
+    return output.getvalue().encode("utf-8")
+
+
+def export(batch, name):
+    def table(filename):
+        if filename == "trial_results.csv":
+            return csv_bytes(TRIAL, batch.rows)
+        if filename == "frame_metrics.csv":
+            return csv_bytes(FRAME, batch.frames)
+        metrics = batch.metrics
+        return csv_bytes(metrics[0].keys(), metrics)
+
+    if name != "results.zip":
+        return table(name)
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+        for filename in ("trial_results.csv", "frame_metrics.csv", "summary_metrics.csv"):
+            archive.writestr(filename, table(filename))
+        archive.writestr(
+            "configuration.json", json.dumps(batch.settings, indent=2, ensure_ascii=False)
+        )
+    return output.getvalue()

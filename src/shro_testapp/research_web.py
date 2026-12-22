@@ -21,6 +21,7 @@ from .research import (
     InvalidTrial,
     breakdown,
     configuration,
+    export,
     metadata,
     process_video,
 )
@@ -238,5 +239,25 @@ def install_research(app, cfg):
         if job.busy or not job.finished:
             abort(409)
         return jsonify(trials=job.rows, metrics=job.metrics, cancelled=job.cancelled.is_set())
+
+    @app.get("/research/<batch_id>/download/<name>")
+    @protected
+    def download(batch_id, name):
+        job = owned(batch_id)
+        if name not in (
+            "trial_results.csv",
+            "frame_metrics.csv",
+            "summary_metrics.csv",
+            "results.zip",
+        ):
+            abort(404)
+        if job.busy or not job.finished:
+            abort(409)
+        return send_file(
+            io.BytesIO(export(job, name)),
+            download_name=name,
+            as_attachment=True,
+            mimetype="application/zip" if name.endswith(".zip") else "text/csv",
+        )
 
     return username, login, forget

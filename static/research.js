@@ -325,6 +325,18 @@ function results(data) {
   table('groups', groups, ['group', 'value', ...metrics, 'TP', 'TN', 'FP', 'FN']);
   el('mistakes').checked = false;
   review();
+  el('downloads').replaceChildren();
+  for (const file of [
+    'trial_results.csv',
+    'frame_metrics.csv',
+    'summary_metrics.csv',
+    'results.zip',
+  ]) {
+    const link = node('a', file === 'results.zip' ? 'Download ZIP' : file);
+    link.href = path + '/download/' + file;
+    link.download = file;
+    el('downloads').append(link);
+  }
   el('results').hidden = false;
 }
 
