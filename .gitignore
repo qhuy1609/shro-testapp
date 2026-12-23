@@ -14,3 +14,4 @@ research/datasets/
 .DS_Store
 
 models/*.task
+AGENTS.md

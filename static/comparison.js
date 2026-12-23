@@ -3,7 +3,8 @@ const el = (id) => document.getElementById(id);
 const lab = el('lab').dataset;
 const files = new Map();
 const records = new Map();
-const keys = [
+const detector = lab.mode === 'detector';
+const keys = detector ? ['ground_truth'] : [
   'ground_truth',
   'participant_id',
   'recording_id',
@@ -160,7 +161,7 @@ function add(selected) {
       distance_m,
       condition,
     ] = name.slice(0, name.lastIndexOf('.')).split('__');
-    records.set(name, {
+    records.set(name, detector ? { filename: name, ground_truth: label?.toLowerCase() } : {
       filename: name,
       source_dataset: participant_id ? source_dataset : '',
       participant_id,
@@ -387,8 +388,8 @@ function review() {
     'silhouette_latency_ms',
   ]);
 }
-el('only').onchange = review;
-el('seed').onchange = review;
+if (!detector) el('only').onchange = review;
+if (!detector) el('seed').onchange = review;
 
 function links(id, names) {
   el(id).replaceChildren();
@@ -400,12 +401,54 @@ function links(id, names) {
   }
 }
 
+function drawDetector(data) {
+  const { phase, busy, done, total, rows, predictions, summary } = data;
+  const completed = phase === 'complete';
+  el('status').textContent = data.message;
+  el('details').textContent = done + ' / ' + total + ' clips';
+  el('progress').max = total;
+  el('progress').value = done;
+  el('cancel').hidden = !busy && !uploading;
+  el('resume').hidden = busy || uploading || phase !== 'upload';
+  el('resume').textContent = 'Reselect remaining videos';
+  el('compare').hidden = busy || !['review', 'comparing'].includes(phase);
+  el('compare').textContent = phase === 'review' ? 'Run comparison' : 'Resume comparison';
+  if (data.error) notice(data.error);
+  grid('prepared', rows.slice(0, phase === 'upload' ? done : total),
+    ['filename', 'ground_truth', 'frames', 'empty_masks', 'error']);
+  el('outcome').hidden = !completed;
+  if (!completed) return;
+  const percent = (value) => value == null ? '\u2014' : (value * 100).toFixed(2) + '%';
+  const [rgb] = summary;
+  const delta = rgb.rgb_minus_silhouette_pp;
+  el('gap').textContent = rgb.paired + ' of ' + total + ' pairs completed. ' +
+    (delta == null ? 'Accuracy difference unavailable.' :
+      'RGB accuracy minus silhouette accuracy: ' + delta.toFixed(2) + ' percentage points.');
+  table('pairs', ['Video', 'Truth', 'RGB', 'Silhouette', 'RGB pose', 'Silhouette pose', 'RGB error', 'Silhouette error'],
+    predictions.map((r) => [r.filename, r.ground_truth, r.rgb_prediction, r.silhouette_prediction,
+      percent(r.rgb_pose_rate), percent(r.silhouette_pose_rate), r.rgb_error, r.silhouette_error]));
+  for (const item of summary) {
+    table(item.input, ['Actual', 'Predicted fall', 'Predicted non-fall'],
+      [['Fall', item.TP, item.FN], ['Non-fall', item.FP, item.TN]]);
+  }
+  table('scores', ['Input', 'Accuracy', 'Precision', 'Recall', 'Specificity', 'F1', 'Pose success', 'Failures'],
+    summary.map((m) => [m.input, ...[m.accuracy, m.precision, m.sensitivity, m.specificity,
+      m.f1, m.pose_success_rate].map(percent), m.failures]));
+  links('exports', ['detector_pairs.csv', 'detector_metrics.csv']);
+}
+
 function draw(data) {
   const previous = current;
   current = data;
   el('study').hidden = !!data;
   el('workspace').hidden = !data;
   if (!data) return;
+  if (detector !== (data.options === null)) {
+    el('workspace').hidden = true;
+    notice('An experiment is open in the other mode. Use the link above to finish or delete it first.');
+    return;
+  }
+  if (detector) return drawDetector(data);
   const { busy, phase, rows, history, options } = data;
   const completed = phase === 'complete';
   el('status').textContent = data.message;
@@ -490,7 +533,7 @@ async function watch() {
   clearTimeout(polling);
   const data = await api('status');
   draw(data);
-  if (!data) return;
+  if (!data || detector !== (data.options === null)) return;
   if (data.busy) {
     polling = setTimeout(run(watch), 900);
   } else if (uploading && data.phase === 'upload' && !cancelled && !data.error) {
@@ -512,10 +555,10 @@ el('study').onsubmit = run(async (event) => {
   event.preventDefault();
   el('setup').disabled = true;
   try {
-    const options = Object.fromEntries(
+    const options = detector ? undefined : Object.fromEntries(
       [...el('options').querySelectorAll('[name]')].map((input) => [input.name, input.value]),
     );
-    await api('new', { options, clips: [...records.values()], consent: el('consent').checked });
+    await api('new', { mode: lab.mode, options, clips: [...records.values()], consent: el('consent').checked });
     cancelled = false;
     uploading = true;
     await watch();
@@ -523,7 +566,12 @@ el('study').onsubmit = run(async (event) => {
     el('setup').disabled = false;
   }
 });
-el('train').onclick = run(async () => {
+if (detector) el('compare').onclick = run(async () => {
+  el('compare').hidden = true;
+  await api(current.id + '/compare', {});
+  await watch();
+});
+else el('train').onclick = run(async () => {
   if (!el('verified').checked) throw Error('Confirm your partition and mask review first.');
   await api(current.id + '/train', { reviewed: true });
   await watch();

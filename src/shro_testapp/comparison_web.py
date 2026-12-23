@@ -86,6 +86,9 @@ class Experiment:
         self.started = self.done = 0
         self.total = len(rows)
         self.expiry = expiry
+        self.settings = dict(experiment_id=secrets.token_hex(12))
+        if opts is None:
+            return
         pose = dict(cfg["pose"])
         path = Path(pose["model_path"])
         if not path.is_file():
@@ -111,7 +114,7 @@ class Experiment:
             assignment="manifest" if opts.get("manual") else "seeded",
             opencv=cv2.__version__,
             comparison_source_sha256=code.hexdigest(),
-            experiment_id=secrets.token_hex(12),
+            experiment_id=self.settings["experiment_id"],
             application_version=__version__,
             created_utc=datetime.now(timezone.utc).isoformat(),
             architecture="Tiny3DFallNet(3)",
@@ -191,7 +194,7 @@ class Experiment:
                 summary=self.summary,
                 checkpoints=list(self.checkpoints),
                 options=self.options,
-                grouping_warning=any(not r["participant_id"] for r in self.rows),
+                grouping_warning=self.options is not None and any(not r["participant_id"] for r in self.rows),
             )
 
     def release(self):
@@ -314,7 +317,12 @@ def install_comparison(app, cfg, protected, sessions, current_batch):
     @app.get("/research/comparison")
     @protected
     def comparison():
-        return render_template("comparison.html", limit=app.config["MAX_CONTENT_LENGTH"])
+        return render_template("comparison.html", advanced=False, limit=app.config["MAX_CONTENT_LENGTH"])
+
+    @app.get("/research/comparison/advanced")
+    @protected
+    def advanced_training():
+        return render_template("comparison.html", advanced=True, limit=app.config["MAX_CONTENT_LENGTH"])
 
     @app.get("/research/comparison/status")
     @protected
@@ -340,20 +348,33 @@ def install_comparison(app, cfg, protected, sessions, current_batch):
             abort(413)
         body = request.get_json()
         if not isinstance(body, dict) or body.get("consent") is not True:
-            return jsonify(error="Confirm research consent and grouping review."), 400
+            return jsonify(error="Confirm research consent."), 400
         try:
-            version("torch")
-            opts = options(body.get("options"))
-            rows = annotations(body.get("clips"))
-            opts["manual"] = any(row["split"] for row in rows)
-            partition(rows, opts["split_seed"])
+            # Older training clients sent options before the mode selector existed.
+            mode = body.get("mode", "advanced" if "options" in body else "detector")
+            if mode not in ("detector", "advanced"):
+                raise InvalidTrial("Unknown comparison mode.")
+            detector = mode == "detector"
+            if detector:
+                from .detector_comparison import DetectorExperiment, testing_rows
+
+                opts = None
+                rows = testing_rows(body.get("clips"))
+                experiment = DetectorExperiment
+            else:
+                version("torch")
+                opts = options(body.get("options"))
+                rows = annotations(body.get("clips"))
+                opts["manual"] = any(row["split"] for row in rows)
+                partition(rows, opts["split_seed"])
+                experiment = Experiment
             with lock:
                 if workspace:
                     return jsonify(
                         error="An experiment already exists. Delete it or log out first."
                     ), 409
                 owner = session["owner"]
-                job = Experiment(owner, rows, opts, cfg, sessions[owner])
+                job = experiment(owner, rows, opts, cfg, sessions[owner])
                 workspace = job
                 timer = Timer(max(0, job.expiry - time.time()), clear, args=(owner,))
                 job.timer = timer
@@ -420,6 +441,14 @@ def install_comparison(app, cfg, protected, sessions, current_batch):
                 if job.busy:
                     job.cancel.set()
                 return jsonify(cancelled=True)
+            if job.options is None:
+                if action != "compare" or job.busy or job.phase not in ("review", "comparing"):
+                    abort(409)
+                if job.phase == "review":
+                    job.phase = "comparing"
+                    job.done = 0
+                job.start(job.evaluate, cfg)
+                return jsonify(accepted=True), 202
             if action != "train" or job.busy or job.phase not in ("review", "training"):
                 abort(409)
             if job.phase == "review":
@@ -448,7 +477,11 @@ def install_comparison(app, cfg, protected, sessions, current_batch):
         with lock:
             job = owned(key)
             with job.lock:
-                if name.endswith(".pt") and name[:-3] in job.checkpoints:
+                if job.options is None:
+                    if job.phase != "complete" or name not in job.exports:
+                        abort(404)
+                    data = job.archive(name)
+                elif name.endswith(".pt") and name[:-3] in job.checkpoints:
                     data = job.checkpoints[name[:-3]]
                 elif name in (*FILES, CONFIG, ARCHIVE) and job.phase == "complete":
                     data = job.archive(name)

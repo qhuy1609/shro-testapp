@@ -98,7 +98,13 @@ Run `python -m pytest -q` in the virtual environment with pytest installed. Test
 
 ## RGB vs. Silhouette Comparison
 
-This researcher-only workflow at [the comparison dashboard](http://127.0.0.1:5000/research/comparison) tests the RQ2 input-representation hypothesis. It trains two new binary clip classifiers. Their evaluation is separate from the live browser detector, the pose-based batch trials, the robustness analyses and the device latency script. No previous results are converted or overwritten.
+Open **RGB vs. Silhouette Comparison** as a researcher. The default existing-detector input representation comparison needs only the standard app dependencies and pose model. Choose testing videos and match labels from Research testing, import a CSV with `filename,ground_truth`, or choose fall/non-fall manually. Click **Generate silhouettes**, check empty masks, then **Run comparison**. Download `detector_pairs.csv` and `detector_metrics.csv`.
+
+Each original frame supplies a timestamp and a thresholded foreground mask. Missing masks produce black frames. Each input gets a fresh Python fall detection pipeline with identical settings. A confirmed alert anywhere makes the clip positive. Completed clips with no pose remain scored. Only complete pairs contribute to confusion matrices, accuracy, RGB minus silhouette percentage points and frame-weighted pose rates. Failures remain in the paired CSV. Original uploads and lossless masks share a 512 MiB memory budget. Delete the experiment before switching modes.
+
+### Advanced Model Training
+
+This researcher-only workflow at [the comparison dashboard](http://127.0.0.1:5000/research/comparison/advanced) tests the RQ2 input-representation hypothesis. It trains two new binary clip classifiers. Their evaluation is separate from the live browser detector, the pose-based batch trials, the robustness analyses and the device latency script. No previous results are converted or overwritten.
 
 ### Run on the local Flask computer
 
@@ -110,7 +116,7 @@ This researcher-only workflow at [the comparison dashboard](http://127.0.0.1:500
    ```
 
    On macOS/Linux replace the executable with `.venv/bin/python`. A CPU build is enough. Install the appropriate PyTorch build for CUDA or Apple MPS if supported. Use CPU if deterministic kernels are unavailable on your accelerator. Start one threaded Flask process from the repository root. The background workspace uses process memory.
-2. Set `RESEARCH_USERNAME` and `RESEARCH_PASSWORD` as described above, restart Flask, sign in and open **RGB vs. Silhouette Comparison** from the testing page. Use a trusted computer and HTTPS for any network transfer.
+2. Set `RESEARCH_USERNAME` and `RESEARCH_PASSWORD` as described above, restart Flask, sign in and open **RGB vs. Silhouette Comparison** from the testing page, then **Advanced Model Training**. Use a trusted computer and HTTPS for any network transfer.
 3. Select the original RGB files together or drag them onto the page. An earlier testing batch in the same session can supply names and labels via **Match testing labels**. The browser needs you to select the originals again because testing retains no videos. Use the [comparison CSV template](static/comparison_manifest.csv) with exact, unique filenames, or edit the table. CSV header:
 
    ```csv

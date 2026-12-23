@@ -322,3 +322,81 @@ def test_workspace_upload_failure_cleanup_and_logout(app, monkeypatch):
     client.get("/logout")
     assert client.get(BASE + "/status").status_code == 403
     assert researcher(app).get(BASE + "/status").json is None
+
+
+def test_existing_detector_workspace(app, monkeypatch):
+    from types import SimpleNamespace
+    from shro_testapp import detector_comparison as detector
+
+    client = researcher(app)
+    default = client.get(BASE).data
+    assert b"Generate silhouettes" in default and b"Epochs" not in default
+    assert b"Experiment settings" in client.get(BASE + "/advanced").data
+
+    class Segmenter:
+        mode = "tasks"
+
+        def __init__(self, config):
+            pass
+
+        def process(self, image, timestamp):
+            mask = np.zeros(image.shape[:2], dtype=np.float32)
+            mask[:, :60] = 1
+            return SimpleNamespace(segmentation_mask=mask)
+
+        def close(self):
+            pass
+
+    runs = []
+
+    class Detector:
+        def __init__(self, config):
+            self.pose = SimpleNamespace(mode="tasks")
+            self.person = SimpleNamespace(enabled=False)
+            self.frames = []
+            runs.append(self.frames)
+
+        def process(self, image, timestamp):
+            self.frames.append((timestamp, image))
+            return SimpleNamespace(inference_ms=1)
+
+        def close(self):
+            pass
+
+    def observe(key, index, result, elapsed):
+        return dict(confirmed_now=len(runs) == 1 and index == 1, timestamp_ms=index * 40,
+                    pose_available=len(runs) == 1, score=0.5, latency_ms=elapsed)
+
+    monkeypatch.setattr(detector, "MediaPipePoseEstimator", Segmenter)
+    monkeypatch.setattr(detector, "FallDetectionPipeline", Detector)
+    monkeypatch.setattr(detector, "frame_row", observe)
+    clips = [dict(filename="a.mp4", ground_truth="fall"),
+             dict(filename="b.mp4", ground_truth="non-fall")]
+    created = client.post(BASE + "/new", json=dict(mode="detector", consent=True, clips=clips))
+    assert created.status_code == 200
+    path = BASE + "/" + created.json["id"]
+    for i, content in enumerate([clip(), b"broken"]):
+        assert client.post(path + "/clip/" + str(i), data=content).status_code == 202
+        state = wait(client)
+    assert state["phase"] == "review"
+    assert client.post(path + "/compare", json={}).status_code == 202
+    state = wait(client)
+    assert state["phase"] == "complete"
+    assert runs.pop() == []  # The corrupt upload yielded no RGB frames.
+    assert len(runs) == 2
+    assert [t for t, _ in runs[0]] == [t for t, _ in runs[1]]
+    assert len(runs[0]) == 4
+    for (_, rgb), (_, mask) in zip(*runs):
+        assert not rgb.any()
+        assert (mask[:, :60] == 255).all() and not mask[:, 60:].any()
+    first, failed = state["predictions"]
+    assert first["paired"] and first["rgb_classification"] == "TP"
+    assert first["silhouette_classification"] == "FN"
+    assert failed["rgb_error"] and failed["silhouette_error"]
+    rgb, silhouette = state["summary"]
+    assert rgb["paired"] == 1 and rgb["rgb_minus_silhouette_pp"] == 100
+    assert rgb["pose_success_rate"] == 1 and silhouette["pose_success_rate"] == 0
+    for name in detector.DetectorExperiment.exports:
+        response = client.get(path + "/download/" + name)
+        assert response.status_code == 200
+        assert len(list(csv.DictReader(io.StringIO(response.data.decode())))) == 2

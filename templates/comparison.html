@@ -5,37 +5,54 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='comparison.css') }}" />
 <div
   id="lab"
+  data-mode="{{ 'advanced' if advanced else 'detector' }}"
   data-token="{{ session.csrf }}"
   data-limit="{{ limit }}"
   data-api="{{ url_for('comparison') }}"
 >
   <a href="{{ url_for('research') }}">← Research testing</a>
-  <h1>RGB vs. Silhouette Comparison</h1>
+  <div class="controls">
+    <a href="{{ url_for('comparison') }}">Existing detector comparison</a>
+    <a href="{{ url_for('advanced_training') }}">Advanced Model Training</a>
+  </div>
+  {% if advanced %}
+  <h1>Advanced Model Training</h1>
   <p>
     RQ2 · Compare two separately trained Tiny3D classifiers. Live monitoring uses a different
     pose-based detector.
   </p>
+  {% else %}
+  <h1>RGB vs. Silhouette Comparison</h1>
+  <h2>Input representation comparison with the existing fall detector</h2>
+  <p>Upload videos &rarr; Generate silhouettes &rarr; Run comparison &rarr; Export results</p>
+  <p>Each clip runs through two fresh copies of the same fall detector at identical timestamps.
+    The silhouette pass estimates pose directly from black-and-white frames.</p>
+  {% endif %}
   <p class="warning">
+    {% if advanced %}
     Original RGB clips go to this Flask computer. Sampled images and binary clips stay in process
     memory until evaluation, deletion, logout or session expiry. Use only approved footage and coded
     IDs.
+    {% else %}Use approved footage with coded filenames. Original clips go to this Flask computer.
+    Videos and masks stay in memory until processed, deleted, signed out or expired. Download results before signing out.{% endif %}
   </p>
   <form id="study">
     <fieldset id="setup" class="panel">
-      <legend>Paired dataset</legend>
+      <legend>{{ "Paired dataset" if advanced else "Upload labelled testing videos" }}</legend>
       <label id="drop"
         >Drop labelled RGB clips or choose files
         <input id="videos" type="file" accept=".mp4,.avi,.mov,.webm" multiple />
-        <small>6–100 clips · {{ limit // 1048576 }} MiB each · both labels in each split</small>
+        {% if advanced %}<small>6–100 clips · {{ limit // 1048576 }} MiB each · both labels in each split</small>{% else %}
+        <small>1&ndash;100 clips &middot; {{ limit // 1048576 }} MiB each &middot; 512 MiB total including masks</small>{% endif %}
       </label>
       <div class="controls">
         <button type="button" id="reuse" class="secondary">Match testing labels</button>
-        <a href="{{ url_for('static',filename='comparison_manifest.csv') }}" download>CSV template</a>
-        <label>Import labels and groups<input type="file" id="manifest" accept=".csv" /></label>
+        <a href="{{ url_for('static',filename='comparison_manifest.csv' if advanced else 'manifest.csv') }}" download>CSV template</a>
+        <label>Import labels{% if advanced %} and groups{% endif %}<input type="file" id="manifest" accept=".csv" /></label>
         <button type="button" id="reset" class="secondary">Clear selection</button>
       </div>
       <p id="selection">Select clips to verify their annotations.</p>
-      <details>
+      {% if advanced %}<details>
         <summary>Filename format and split rules</summary>
         <p>
           Use source__participant__recording__fall__activity__lighting__angle__distance__condition.mp4
@@ -44,9 +61,11 @@
           validation or test for all clips. Otherwise the split seed targets 60/20/20 by connected
           group.
         </p>
-      </details>
+      </details>{% else %}
+      <p>Choose fall or non-fall per file, match an earlier testing batch, or import a CSV with filename and ground_truth columns.</p>
+      {% endif %}
       <div class="scroll" id="labels"></div>
-      <h2>Experiment settings</h2>
+      {% if advanced %}<h2>Experiment settings</h2>
       <div class="fields" id="options">
         <label>Training seeds, first is primary<input name="seeds" required value="315" /></label>
         <label>Split seed<input name="split_seed" type="number" min="0" value="315" required /></label>
@@ -95,6 +114,10 @@
         labels, participants and recording groups, including overlapping or recoded footage.</label
       >
       <button id="generate">Generate silhouette pairs</button>
+      {% else %}
+      <label class="consent"><input required type="checkbox" id="consent" /> I have approval to process these videos and have checked the labels.</label>
+      <button>Generate silhouettes</button>
+      {% endif %}
     </fieldset>
   </form>
   <p role="alert" class="warning" id="notice"></p>
@@ -106,8 +129,32 @@
       <div class="controls">
         <button id="resume" hidden>Resume</button>
         <button id="cancel" class="secondary" hidden>Cancel</button>
-        <button id="delete" class="secondary">Delete experiment</button>
+        <button id="delete" class="secondary">{{ "Delete experiment" if advanced else "Delete comparison" }}</button>
       </div>
+      {% if not advanced %}
+      <button id="compare" hidden>Run comparison</button>
+    </div>
+    <div class="panel">
+      <h2>Silhouette generation</h2>
+      <div id="prepared"></div>
+      <p>Missing masks become black frames. A completed run with no tracked poses stays in the results. A clip counts as a fall if the detector confirms at least one alert.</p>
+    </div>
+    <div id="outcome" class="panel" hidden>
+      <h2>Paired results</h2>
+      <p id="gap"></p>
+      <div id="pairs"></div>
+      <h2>Confusion matrices</h2>
+      <div class="fields"><div><h3>RGB</h3><div id="rgb"></div></div>
+        <div><h3>Silhouette</h3><div id="silhouette"></div></div></div>
+      <h2>Classification and pose tracking</h2>
+      <p>Metrics use completed pairs only. Pose success counts frames with a pose across those clips.
+        Undefined rates appear as &mdash;. Failure counts include all selected videos.</p>
+      <div id="scores"></div>
+      <h2>Export results</h2>
+      <div id="exports" class="controls"></div>
+    </div>
+  </section>
+  {% else %}
       <p>
         Checkpoints include the best validation weights and the latest optimizer state. Reload this
         page in the same session to resume. Download results before logging out.
@@ -159,6 +206,7 @@
       </div>
     </section>
   </section>
+{% endif %}
 </div>
 <script type="module" src="{{ url_for('static',filename='comparison.js') }}"></script>
 {% endblock %}
