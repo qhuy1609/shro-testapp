@@ -1,0 +1,164 @@
+{% extends "base.html" %}
+{% block title %}RGB vs. Silhouette Comparison · shro testapp{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='research.css') }}" />
+<link rel="stylesheet" href="{{ url_for('static', filename='comparison.css') }}" />
+<div
+  id="lab"
+  data-token="{{ session.csrf }}"
+  data-limit="{{ limit }}"
+  data-api="{{ url_for('comparison') }}"
+>
+  <a href="{{ url_for('research') }}">← Research testing</a>
+  <h1>RGB vs. Silhouette Comparison</h1>
+  <p>
+    RQ2 · Compare two separately trained Tiny3D classifiers. Live monitoring uses a different
+    pose-based detector.
+  </p>
+  <p class="warning">
+    Original RGB clips go to this Flask computer. Sampled images and binary clips stay in process
+    memory until evaluation, deletion, logout or session expiry. Use only approved footage and coded
+    IDs.
+  </p>
+  <form id="study">
+    <fieldset id="setup" class="panel">
+      <legend>Paired dataset</legend>
+      <label id="drop"
+        >Drop labelled RGB clips or choose files
+        <input id="videos" type="file" accept=".mp4,.avi,.mov,.webm" multiple />
+        <small>6–100 clips · {{ limit // 1048576 }} MiB each · both labels in each split</small>
+      </label>
+      <div class="controls">
+        <button type="button" id="reuse" class="secondary">Match testing labels</button>
+        <a href="{{ url_for('static',filename='comparison_manifest.csv') }}" download>CSV template</a>
+        <label>Import labels and groups<input type="file" id="manifest" accept=".csv" /></label>
+        <button type="button" id="reset" class="secondary">Clear selection</button>
+      </div>
+      <p id="selection">Select clips to verify their annotations.</p>
+      <details>
+        <summary>Filename format and split rules</summary>
+        <p>
+          Use source__participant__recording__fall__activity__lighting__angle__distance__condition.mp4
+          or import a manifest by filename. Use non-fall for negatives. Supply participant or original
+          recording ID. Keep IDs consistent across sources. For fixed partitions enter train,
+          validation or test for all clips. Otherwise the split seed targets 60/20/20 by connected
+          group.
+        </p>
+      </details>
+      <div class="scroll" id="labels"></div>
+      <h2>Experiment settings</h2>
+      <div class="fields" id="options">
+        <label>Training seeds, first is primary<input name="seeds" required value="315" /></label>
+        <label>Split seed<input name="split_seed" type="number" min="0" value="315" required /></label>
+        <label
+          >Epochs per model<input name="epochs" type="number" min="1" max="100" value="20" required
+        /></label>
+        <label
+          >Batch size<input name="batch" type="number" min="1" max="8" value="4" required
+        /></label>
+        <label
+          >Frames per input<input name="frames" type="number" min="4" max="32" value="24" required
+        /></label>
+        <label
+          >Spatial size<select name="size">
+            {% for size in [32,64,96,112] %}
+            <option value="{{ size }}"{% if size == 112 %} selected{% endif %}>{{ size }} x {{ size }}</option>
+            {% endfor %}
+          </select></label
+        >
+        <label
+          >Learning rate<input
+            name="lr"
+            type="number"
+            min="0.00000001"
+            max="0.01"
+            step="any"
+            value="0.0002"
+            required
+        /></label>
+        <label
+          >Compute<select name="device">
+            <option value="auto">Auto · CUDA / MPS / CPU</option>
+            <option value="cpu">CPU</option>
+            <option value="cuda">CUDA</option>
+            <option value="mps">Apple MPS</option>
+          </select></label
+        >
+      </div>
+      <p>
+        Both models receive three channels, identical timestamps, AdamW, no augmentation and a fixed
+        epoch budget. Validation loss selects the checkpoint and validation balanced accuracy selects
+        the threshold. Settings lock when generation begins.
+      </p>
+      <label class="consent"
+        ><input required type="checkbox" id="consent" /> I have approval for RGB processing. I verified
+        labels, participants and recording groups, including overlapping or recoded footage.</label
+      >
+      <button id="generate">Generate silhouette pairs</button>
+    </fieldset>
+  </form>
+  <p role="alert" class="warning" id="notice"></p>
+  <section id="workspace" hidden>
+    <div class="panel">
+      <h2 id="status" role="status"></h2>
+      <progress id="progress"></progress>
+      <p id="details"></p>
+      <div class="controls">
+        <button id="resume" hidden>Resume</button>
+        <button id="cancel" class="secondary" hidden>Cancel</button>
+        <button id="delete" class="secondary">Delete experiment</button>
+      </div>
+      <p>
+        Checkpoints include the best validation weights and the latest optimizer state. Reload this
+        page in the same session to resume. Download results before logging out.
+      </p>
+      <div id="checkpoint" class="controls"></div>
+    </div>
+    <div class="panel">
+      <h2>Partition and mask review</h2>
+      <p id="groups"></p>
+      <p class="warning" id="quality"></p>
+      <div id="partitions"></div>
+      <div id="review"></div>
+      <div id="approval" hidden>
+        <label class="consent"
+          ><input type="checkbox" id="verified" /> I reviewed the shared partitions and mask failures.
+          Include every paired clip.</label
+        >
+        <button id="train">Train both models and evaluate</button>
+      </div>
+    </div>
+    <section id="curves" class="panel" hidden>
+      <h2>Learning curves</h2>
+      <div id="plots"></div>
+      <div id="history"></div>
+    </section>
+    <section id="results" hidden>
+      <div class="panel">
+        <h2>Held-out comparison</h2>
+        <div id="exports" class="controls"></div>
+        <label>Training seed<select id="seed"></select></label>
+        <p id="target"></p>
+        <p id="uncertainty"></p>
+        <div class="fields" id="matrices"></div>
+        <div id="overall"></div>
+        <p>
+          Positive losses indicate lower silhouette performance. Rate differences are percentage
+          points. Relative loss uses RGB as the denominator. Inference latency is measured per clip in
+          milliseconds. A dash marks an undefined value.
+        </p>
+      </div>
+      <div class="panel">
+        <h2>Performance by activity</h2>
+        <div id="activities"></div>
+      </div>
+      <div class="panel">
+        <h2>Paired test predictions</h2>
+        <label class="consent"><input type="checkbox" id="only" /> Only disagreements</label>
+        <div id="predictions"></div>
+      </div>
+    </section>
+  </section>
+</div>
+<script type="module" src="{{ url_for('static',filename='comparison.js') }}"></script>
+{% endblock %}

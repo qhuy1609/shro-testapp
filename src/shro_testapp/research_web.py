@@ -75,6 +75,7 @@ def install_research(app, cfg):
 
     def forget():
         nonlocal batch
+        clear_comparison(session.get("owner"))
         with lock:
             sessions.pop(session.get("owner"), None)
             if batch and batch.owner == session.get("owner"):
@@ -260,4 +261,7 @@ def install_research(app, cfg):
             mimetype="application/zip" if name.endswith(".zip") else "text/csv",
         )
 
+    from .comparison_web import install_comparison
+
+    clear_comparison = install_comparison(app, cfg, protected, sessions, lambda: batch)
     return username, login, forget
