@@ -1,17 +1,45 @@
+# Local dependencies, caches and build outputs
 .venv/
 node_modules/
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.ruff_cache/
+/build/
+/dist/
+*.egg-info/
+.DS_Store
+AGENTS.md
+
+# Local credentials and settings
 .env
-instance/*.db
-instance/tmp/*
-instance/silhouettes/*
+.env.*
+!.env.example
+
+# Flask runtime data, including SQLite sidecars and generated traces
+/instance/**
+!/instance/**/
+!/instance/**/.gitkeep
+
+# Downloaded models and training checkpoints
+/*.pt
 models/*.pt
 models/*.onnx
+models/*.task
+
+# Research inputs, runs and downloads saved in the project root
 research/runs/
 research/datasets/
-.DS_Store
-
-models/*.task
-AGENTS.md
+/predictions.csv
+/trial_results.csv
+/frame_metrics.csv
+/summary_metrics.csv
+/results.zip
+/detector_pairs.csv
+/detector_metrics.csv
+/comparison_predictions.csv
+/comparison_summary.csv
+/training_history.csv
+/dataset_manifest.csv
+/experiment_config.json
+/comparison.zip
