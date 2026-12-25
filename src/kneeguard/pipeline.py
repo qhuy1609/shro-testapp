@@ -74,18 +74,8 @@ class FallDetectionPipeline:
             full_mask[y1:y2, x1:x2] = roi_mask
         return PoseResult(mapped, full_mask, result.confidence)
 
-    def process(self, raw_frame: np.ndarray, timestamp: Optional[float] = None) -> ProcessedFrame:
-        started = time.perf_counter()
-        now = time.monotonic() if timestamp is None else float(timestamp)
-        frame = self._resize(raw_frame)
-        self.frame_number += 1
-
-        every = max(1, int(self.config["person_detector"].get("detect_every_n_frames", 3)))
-        if self.person.enabled and (self.frame_number % every == 1 or self.last_yolo_box is None):
-            self.last_yolo_box = self.person.detect(frame)
-
-        pose_result = self._crop_and_map_pose(frame, self.last_yolo_box, self.pose, timestamp)
-        height, width = frame.shape[:2]
+    def observe_pose(self, pose_result: PoseResult, shape: tuple, now: float) -> tuple:
+        height, width = shape[:2]
         mask_box = bbox_from_mask(
             pose_result.segmentation_mask,
             threshold=float(self.config["pose"].get("segmentation_threshold", 0.55)),
@@ -118,6 +108,20 @@ class FallDetectionPipeline:
             hip_y_norm=hip_y,
             downward_velocity=velocity,
         )
+        return observation, body_box, central, has_velocity
+
+    def process(self, raw_frame: np.ndarray, timestamp: Optional[float] = None) -> ProcessedFrame:
+        started = time.perf_counter()
+        now = time.monotonic() if timestamp is None else float(timestamp)
+        frame = self._resize(raw_frame)
+        self.frame_number += 1
+
+        every = max(1, int(self.config["person_detector"].get("detect_every_n_frames", 3)))
+        if self.person.enabled and (self.frame_number % every == 1 or self.last_yolo_box is None):
+            self.last_yolo_box = self.person.detect(frame)
+
+        pose_result = self._crop_and_map_pose(frame, self.last_yolo_box, self.pose, timestamp)
+        observation, body_box, central, has_velocity = self.observe_pose(pose_result, frame.shape, now)
         decision = self.logic.update(observation)
         inference_ms = (time.perf_counter() - started) * 1000.0
 
@@ -128,7 +132,7 @@ class FallDetectionPipeline:
             box=body_box,
             decision=decision,
             metrics={
-                "angle": angle,
+                "angle": observation.torso_angle_deg,
                 "ratio": observation.aspect_ratio,
                 "latency_ms": inference_ms,
             },
@@ -143,10 +147,10 @@ class FallDetectionPipeline:
                 "event": "fall_detected",
                 "monotonic_timestamp": now,
                 "score": round(decision.score, 4),
-                "torso_angle_deg": round(angle, 2),
+                "torso_angle_deg": round(observation.torso_angle_deg, 2),
                 "aspect_ratio": round(observation.aspect_ratio, 3),
-                "hip_y_norm": round(hip_y, 3),
-                "downward_velocity": round(velocity, 3),
+                "hip_y_norm": round(observation.hip_y_norm, 3),
+                "downward_velocity": round(observation.downward_velocity, 3),
                 "inference_ms": round(inference_ms, 2),
             }
 

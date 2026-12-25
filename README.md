@@ -64,6 +64,8 @@ After that, normal camera processing is local and needs no internet connection.
 
 ## Research testing mode
 
+For matched RGB pose, silhouette pose and mask-only rules, open the [versioned detector study](docs/DETECTOR_STUDY.md). It covers setup, grouped threshold calibration, held-out evaluation, timing and paired exports.
+
 **Privacy boundary.** Live monitoring still runs on the signed-in user's device, but research mode sends the RGB videos you select to the computer running Flask. Use a trusted machine, consented clips, coded filenames and coded participant IDs. For local-only testing, use the browser on the Flask computer at `http://127.0.0.1:5000`. You don't need cloud inference or an external broker.
 
 The app processes one bounded request in RAM and closes it on success, cancellation or failure. It never writes uploaded videos, decoded images or masks to the experiment outputs. The files you selected in your browser remain yours. A reverse proxy may buffer uploads separately.

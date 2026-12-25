@@ -29,3 +29,27 @@
 #lab pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 #lab figure { margin: 0; }
 #lab svg { width: 100%; height: auto; }
+#lab [hidden] { display: none !important; }
+#lab #detectors label {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  padding: .7rem;
+  border: 1px solid var(--line);
+  border-radius: .35rem;
+  cursor: pointer;
+}
+#lab #detectors label:has(:checked) {
+  border-color: #3b948a;
+  background: rgba(38, 148, 133, .09);
+}
+#lab #detectors input { width: auto; flex: none; }
+#lab textarea {
+  display: block;
+  width: 100%;
+  margin-top: .5rem;
+  padding: .75rem;
+  font: .9rem/1.5 monospace;
+  resize: vertical;
+}
+#lab #side td:first-child { white-space: normal; min-width: 9rem; }

@@ -5,6 +5,7 @@
 <div id="lab" data-token="{{ session.csrf }}" data-limit="{{ limit }}" data-max="{{ max_clips }}" data-api="{{ url_for('begin') }}">
   <h1>Research testing</h1>
   <nav class="controls">
+    <a href="{{ url_for('comparison', study=1) }}">Versioned detector comparison</a>
     <a href="{{ url_for('comparison') }}">RGB vs. Silhouette Comparison</a>
     <a href="{{ url_for('static', filename='manifest.csv') }}" download>CSV template</a>
   </nav>

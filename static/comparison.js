@@ -3,8 +3,12 @@ const el = (id) => document.getElementById(id);
 const lab = el('lab').dataset;
 const files = new Map();
 const records = new Map();
-const detector = lab.mode === 'detector';
-const keys = detector ? ['ground_truth'] : [
+const study = lab.mode === 'study';
+const detector = lab.mode !== 'advanced';
+const keys = study ? [
+  'ground_truth', 'participant_id', 'recording_id', 'activity', 'onset_ms', 'end_ms',
+  'source_dataset', 'lighting', 'camera_angle', 'distance_m', 'condition', 'notes',
+] : detector ? ['ground_truth'] : [
   'ground_truth',
   'participant_id',
   'recording_id',
@@ -122,7 +126,7 @@ function labels() {
       input.setAttribute('aria-label', row.filename + ' ' + key);
       if (!choices) input.maxLength = 240;
       input.value = row[key] || '';
-      input.required = key === 'ground_truth' || key === 'source_dataset';
+      input.required = key === 'ground_truth' || (!study && key === 'source_dataset');
       input.oninput = () => (row[key] = input.value.trim());
       return input;
     }),
@@ -161,7 +165,7 @@ function add(selected) {
       distance_m,
       condition,
     ] = name.slice(0, name.lastIndexOf('.')).split('__');
-    records.set(name, detector ? { filename: name, ground_truth: label?.toLowerCase() } : {
+    records.set(name, detector && !study ? { filename: name, ground_truth: label?.toLowerCase() } : {
       filename: name,
       source_dataset: participant_id ? source_dataset : '',
       participant_id,
@@ -401,6 +405,92 @@ function links(id, names) {
   }
 }
 
+const modes = () => [...el('detectors').querySelectorAll('input')];
+if (study) {
+  const changeRole = () => {
+    const role = el('role').value;
+    el('tuning').hidden = role !== 'development';
+    el('importSettings').hidden = role === 'exploratory';
+    el('attestation').hidden = role !== 'evaluation';
+    el('unseen').checked = false;
+    el('unseen').required = role === 'evaluation';
+    el('lockFile').required = role === 'evaluation';
+    el('lockFile').value = '';
+    for (const input of modes()) {
+      input.disabled = role === 'evaluation';
+      input.checked = role !== 'evaluation' && input.defaultChecked;
+    }
+    for (const key of ['pose-v2', 'mask-v1']) el(key).value = el(key).defaultValue;
+    el('roleHelp').textContent = {
+      exploratory: 'Use default thresholds for previously reviewed clips. Results are exploratory.',
+      development: 'Use grouped development data. Import the previous development config to carry forward calibration attempts.',
+      evaluation: 'Import experiment_config.json. Locked settings apply automatically. Supply consistent participant or recording IDs.',
+    }[role];
+  };
+  el('role').onchange = changeRole;
+  changeRole();
+  el('lockFile').onchange = run(async () => {
+    const config = await readConfig();
+    if (!config) return;
+    for (const input of modes()) input.checked = config.modes.includes(input.value);
+    for (const key of ['pose-v2', 'mask-v1']) el(key).value = JSON.stringify(config.thresholds[key], null, 2);
+  });
+}
+
+async function readConfig() {
+  const file = el('lockFile').files[0];
+  if (!file) return null;
+  if (file.size > 8 * 1024 * 1024) throw Error('Use a smaller development history.');
+  const config = JSON.parse(await file.text());
+  if (!config.lock || config.role !== 'development') throw Error('Select a completed development config.');
+  return config;
+}
+
+async function studySettings() {
+  const role = el('role').value;
+  const config = role === 'exploratory' ? null : await readConfig();
+  if (role === 'evaluation' && !config) throw Error('Import experiment_config.json.');
+  const thresholds = {};
+  if (role === 'development') {
+    for (const key of ['pose-v2', 'mask-v1']) thresholds[key] = JSON.parse(el(key).value);
+  }
+  const selected = modes().filter(input => input.checked).map(input => input.value);
+  if (!selected.length) throw Error('Choose at least one detector.');
+  return {role, thresholds, modes: role === 'evaluation' ? config.modes : selected,
+    lock: config?.lock, unseen: el('unseen').checked};
+}
+
+function drawStudy(data) {
+  const titles = { exploratory: 'Exploratory', development: 'Development', evaluation: 'Locked evaluation' };
+  el('roleTitle').textContent = titles[data.role] + ' · clip decisions';
+  const byVideo = new Map(data.rows.map(row => [row.video_id, new Map()]));
+  for (const row of data.predictions) byVideo.get(row.video_id).set(row.configuration, row);
+  table('side', ['Clip', 'Truth', ...data.modes], data.rows.map(row => [
+    row.filename, row.ground_truth, ...data.modes.map(mode => {
+      const item = byVideo.get(row.video_id).get(mode);
+      if (item.error) return item.error;
+      const alert = item.first_alert_ms == null ? 'no alert' : number(item.first_alert_ms) + ' ms';
+      return [item.classification, alert, (100 * item.tracking_success).toFixed(1) + '%'].join(' · ');
+    }),
+  ]));
+  const metrics = ['configuration', 'completed', 'failed', 'TP', 'FN', 'FP', 'TN', 'accuracy',
+    'sensitivity', 'specificity', 'precision', 'f1', 'false_positive_rate', 'balanced_accuracy',
+    'pose_rate', 'mask_rate', 'completion', 'zero_pose', 'zero_masks', 'no_tracking', 'no_alert', 'median_delay_ms', 'false_alerts_hour'];
+  const group = (kind) => data.summary.filter(item => item.kind === kind);
+  grid('overallStudy', group('overall'), metrics);
+  grid('activitiesStudy', group('activity'), ['activity', ...metrics]);
+  grid('differences', group('paired'), ['configuration', 'comparator', 'paired', 'excluded',
+    'difference_pp', 'relative_reduction_pct', 'reference_only', 'other_only', 'both_correct',
+    'both_wrong', 'interval_low_pp', 'interval_high_pp', 'interval_note']);
+  grid('trialsStudy', data.predictions, ['filename', 'configuration', 'status', 'error',
+    'classification', 'max_score', 'alerts', 'early_alert', 'delay_ms', 'unavailable_frames',
+    'uncertain_frames', 'review_intent', 'event_review', 'segmentation_ms', 'pose_ms', 'feature_ms', 'decision_ms']);
+  el('keepConfig').textContent = data.role === 'development'
+    ? 'Save experiment_config.json before deleting. Import it for the next attempt or locked evaluation.'
+    : 'The data role and settings are recorded in the archive.';
+  links('exports', data.exports);
+}
+
 function drawDetector(data) {
   const { phase, busy, done, total, rows, predictions, summary } = data;
   const completed = phase === 'complete';
@@ -418,6 +508,7 @@ function drawDetector(data) {
     ['filename', 'ground_truth', 'frames', 'empty_masks', 'error']);
   el('outcome').hidden = !completed;
   if (!completed) return;
+  if (data.study) return drawStudy(data);
   const percent = (value) => value == null ? '-' : (value * 100).toFixed(2) + '%';
   const [rgb] = summary;
   const delta = rgb.rgb_minus_silhouette_pp;
@@ -443,9 +534,13 @@ function draw(data) {
   el('study').hidden = !!data;
   el('workspace').hidden = !data;
   if (!data) return;
-  if (detector !== (data.options === null)) {
+  if (lab.mode !== (data.study ? 'study' : data.options === null ? 'detector' : 'advanced')) {
     el('workspace').hidden = true;
-    notice('An experiment is open in the other mode. Use the link above to finish or delete it first.');
+    const target = data.study ? '?study=1' : data.options === null ? '' : '/advanced';
+    const link = node('a', 'Open current experiment');
+    link.href = lab.api + target;
+    notice('An experiment is already open. ');
+    el('notice').append(link);
     return;
   }
   if (detector) return drawDetector(data);
@@ -533,13 +628,14 @@ async function watch() {
   clearTimeout(polling);
   const data = await api('status');
   draw(data);
-  if (!data || detector !== (data.options === null)) return;
+  if (!data || lab.mode !== (data.study ? 'study' : data.options === null ? 'detector' : 'advanced')) return;
   if (data.busy) {
     polling = setTimeout(run(watch), 900);
   } else if (uploading && data.phase === 'upload' && !cancelled && !data.error) {
     const file = files.get(data.rows[data.done].filename);
     if (!file) throw Error('Reselect the indexed RGB files.');
     await api(data.id + '/clip/' + data.done, file);
+    if (study) files.delete(file.name);
     await watch();
   } else {
     uploading = false;
@@ -558,9 +654,12 @@ el('study').onsubmit = run(async (event) => {
     const options = detector ? undefined : Object.fromEntries(
       [...el('options').querySelectorAll('[name]')].map((input) => [input.name, input.value]),
     );
-    await api('new', { mode: lab.mode, options, clips: [...records.values()], consent: el('consent').checked });
+    const settings = study ? await studySettings() : {};
+    await api('new', { mode: lab.mode, options, ...settings, clips: [...records.values()],
+      consent: el('consent').checked });
     cancelled = false;
     uploading = true;
+    if (study) el('videos').value = '';
     await watch();
   } finally {
     el('setup').disabled = false;

@@ -67,6 +67,8 @@ def options(data):
 
 
 class Experiment:
+    automated = False
+
     def __init__(self, owner, rows, opts, cfg, expiry):
         self.owner = owner
         self.lock = RLock()
@@ -317,7 +319,11 @@ def install_comparison(app, cfg, protected, sessions, current_batch):
     @app.get("/research/comparison")
     @protected
     def comparison():
-        return render_template("comparison.html", advanced=False, limit=app.config["MAX_CONTENT_LENGTH"])
+        from .temporal import DEFAULTS
+
+        return render_template(
+            "comparison.html", advanced=False, defaults=DEFAULTS, limit=app.config["MAX_CONTENT_LENGTH"]
+        )
 
     @app.get("/research/comparison/advanced")
     @protected
@@ -338,13 +344,14 @@ def install_comparison(app, cfg, protected, sessions, current_batch):
         batch = current_batch()
         if not batch or batch.owner != session["owner"] or batch.busy:
             return jsonify([])
-        return jsonify([{key: row.get(key) for key in COLUMNS} for row in batch.rows])
+        fields = (*COLUMNS, "onset_ms", "end_ms")
+        return jsonify([{key: row.get(key) for key in fields} for row in batch.rows])
 
     @app.post("/research/comparison/new")
     @protected
     def new_comparison():
         nonlocal workspace
-        if not request.content_length or request.content_length > 512 * 1024:
+        if not request.content_length or request.content_length > 2 * 1024 * 1024:
             abort(413)
         body = request.get_json()
         if not isinstance(body, dict) or body.get("consent") is not True:
@@ -352,10 +359,18 @@ def install_comparison(app, cfg, protected, sessions, current_batch):
         try:
             # Older training clients sent options before the mode selector existed.
             mode = body.get("mode", "advanced" if "options" in body else "detector")
-            if mode not in ("detector", "advanced"):
+            if not isinstance(mode, str) or mode not in ("detector", "advanced", "study"):
                 raise InvalidTrial("Unknown comparison mode.")
-            detector = mode == "detector"
-            if detector:
+            if mode != "study" and request.content_length > 512 * 1024:
+                abort(413)
+            if mode == "study":
+                from .study import Study
+                from .study_config import prepare_study, study_signer
+
+                opts = None
+                rows, settings = prepare_study(body, cfg, app.secret_key)
+                experiment = Study
+            elif mode == "detector":
                 from .detector_comparison import DetectorExperiment, testing_rows
 
                 opts = None
@@ -375,6 +390,9 @@ def install_comparison(app, cfg, protected, sessions, current_batch):
                     ), 409
                 owner = session["owner"]
                 job = experiment(owner, rows, opts, cfg, sessions[owner])
+                if mode == "study":
+                    job.settings.update(settings)
+                    job.signer = study_signer(app.secret_key)
                 workspace = job
                 timer = Timer(max(0, job.expiry - time.time()), clear, args=(owner,))
                 job.timer = timer
@@ -442,6 +460,8 @@ def install_comparison(app, cfg, protected, sessions, current_batch):
                     job.cancel.set()
                 return jsonify(cancelled=True)
             if job.options is None:
+                if job.automated:
+                    abort(409)
                 if action != "compare" or job.busy or job.phase not in ("review", "comparing"):
                     abort(409)
                 if job.phase == "review":
@@ -491,7 +511,11 @@ def install_comparison(app, cfg, protected, sessions, current_batch):
             io.BytesIO(data),
             as_attachment=True,
             download_name=name,
-            mimetype="text/csv" if name.endswith(".csv") else "application/octet-stream",
+            mimetype=(
+                "text/csv" if name.endswith(".csv") else
+                "application/json" if name.endswith(".json") else
+                "application/zip" if name.endswith(".zip") else "application/octet-stream"
+            ),
         )
 
     return clear

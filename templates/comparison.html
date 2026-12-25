@@ -1,16 +1,19 @@
 {% extends "base.html" %}
+{% set testing = not advanced and request.args.get('study') == '1' %}
 {% block title %}RGB vs. Silhouette Comparison · kneeGUARD{% endblock %}
 {% block content %}
 <link rel="stylesheet" href="{{ url_for('static', filename='research.css') }}" />
 <div
   id="lab"
-  data-mode="{{ 'advanced' if advanced else 'detector' }}"
+  data-mode="{{ 'advanced' if advanced else ('study' if testing else 'detector') }}"
   data-token="{{ session.csrf }}"
   data-limit="{{ limit }}"
   data-api="{{ url_for('comparison') }}"
 >
   <nav class="controls">
     <a href="{{ url_for('research') }}">Research testing</a>
+    {% if testing %}<a href="{{ url_for('comparison') }}">Legacy baseline pair</a>
+    {% else %}<a href="{{ url_for('comparison', study=1) }}">Versioned detector comparison</a>{% endif %}
     {% if advanced %}
     <a href="{{ url_for('comparison') }}">Existing detector comparison</a>
     {% else %}
@@ -23,6 +26,10 @@
     RQ2 · Compare two separately trained Tiny3D classifiers. Live monitoring uses a different
     pose-based detector.
   </p>
+  {% elif testing %}
+  <h1>Detector comparison</h1>
+  <p>Choose detectors, verify labels and run every selected mode on the same timeline.
+    MediaPipe generates the masks. Native detection uses only those masks and timestamps.</p>
   {% else %}
   <h1>RGB vs. Silhouette Comparison</h1>
   <h2>Input representation comparison with the existing fall detector</h2>
@@ -35,21 +42,59 @@
     Original RGB clips go to this Flask computer. Sampled images and binary clips stay in process
     memory until evaluation, deletion, logout or session expiry. Use only approved footage and coded
     IDs.
+    {% elif testing %}Use approved clips with coded IDs. Each original goes to this Flask computer once.
+    Video and masks are released after each clip. Save the measurements before logging out.
     {% else %}Use approved footage with coded filenames. Original clips go to this Flask computer.
     Videos and masks stay in memory until processed, deleted, signed out or expired. Download results before signing out.{% endif %}
   </p>
   <form id="study">
     <fieldset id="setup" class="panel">
       <legend>{{ "Paired dataset" if advanced else "Upload labelled testing videos" }}</legend>
+      {% if testing %}
+      <p>Start with the four selected modes for a paired baseline and representation comparison.</p>
+      <div class="fields" id="detectors">
+        <label><input type="checkbox" value="rgb-baseline" checked /> RGB baseline v1</label>
+        <label><input type="checkbox" value="rgb-pose" checked /> RGB Pose Detection v2</label>
+        <label><input type="checkbox" value="silhouette-pose" checked /> Silhouette Pose Detection v2</label>
+        <label><input type="checkbox" value="native" checked /> Native Silhouette Detection v1</label>
+        <label><input type="checkbox" value="silhouette-baseline" /> Silhouette baseline v1</label>
+      </div>
+      <div class="fields">
+        <label>Dataset role
+          <select id="role">
+            <option value="exploratory">Exploratory · reused or uncertain footage</option>
+            <option value="development">Development · calibrate thresholds</option>
+            <option value="evaluation">Locked evaluation · unseen footage</option>
+          </select>
+        </label>
+        <label id="importSettings" hidden>Development config
+          <input id="lockFile" type="file" accept=".json" />
+        </label>
+      </div>
+      <p id="roleHelp"></p>
+      <details id="tuning" hidden>
+        <summary>Development thresholds and weights</summary>
+        <p>These starting values are engineering hypotheses. Each ramp has a lower and upper bound.</p>
+        <div class="fields">
+          {% for name in ['pose-v2','mask-v1'] %}
+          <label>{{ name }} settings (JSON)
+            <textarea id="{{ name }}" rows="14" spellcheck="false">{{ defaults|tojson(indent=2) }}</textarea>
+          </label>
+          {% endfor %}
+        </div>
+      </details>
+      <label class="consent" id="attestation" hidden><input type="checkbox" id="unseen" />
+        I verified that this footage and its groups are new to evaluation and independent of development.</label>
+      {% endif %}
       <label id="drop"
         >Drop labelled RGB clips or choose files
         <input id="videos" type="file" accept=".mp4,.avi,.mov,.webm" multiple />
         {% if advanced %}<small>6–100 clips · {{ limit // 1048576 }} MiB each · both labels in each split</small>{% else %}
-        <small>1&ndash;100 clips &middot; {{ limit // 1048576 }} MiB each &middot; 512 MiB total including masks</small>{% endif %}
+        <small>1&ndash;100 clips &middot; {{ limit // 1048576 }} MiB each {% if testing %}&middot; up to 5,400 frames each{% else %}&middot; 512 MiB total including masks{% endif %}</small>{% endif %}
       </label>
       <div class="controls">
         <button type="button" id="reuse" class="secondary">Match testing labels</button>
-        <a href="{{ url_for('static',filename='comparison_manifest.csv' if advanced else 'manifest.csv') }}" download>CSV template</a>
+        <a href="{{ url_for('static',filename='comparison_manifest.csv' if advanced else ('study_manifest.csv' if testing else 'manifest.csv')) }}" download>CSV template</a>
         <label>Import labels{% if advanced %} and groups{% endif %}<input type="file" id="manifest" accept=".csv" /></label>
         <button type="button" id="reset" class="secondary">Clear selection</button>
       </div>
@@ -64,6 +109,8 @@
           group.
         </p>
       </details>{% else %}
+      {% if testing %}<p>Use dataset__participant__recording__fall__activity__lighting__angle__distance__condition.mp4.
+        Use non-fall for negatives. Enter optional onset and end in milliseconds from the first frame.</p>{% endif %}
       <p>Choose fall or non-fall per file, match an earlier testing batch, or import a CSV with filename and ground_truth columns.</p>
       {% endif %}
       <div class="scroll" id="labels"></div>
@@ -118,7 +165,7 @@
       <button id="generate">Generate silhouette pairs</button>
       {% else %}
       <label class="consent"><input required type="checkbox" id="consent" /> I have approval to process these videos and have checked the labels.</label>
-      <button>Generate silhouettes</button>
+      <button>{{ "Run selected detectors" if testing else "Generate silhouettes" }}</button>
       {% endif %}
     </fieldset>
   </form>
@@ -137,11 +184,27 @@
       <button id="compare" hidden>Run comparison</button>
     </div>
     <div class="panel">
-      <h2>Silhouette generation</h2>
+      <h2>{{ "Clip processing" if testing else "Silhouette generation" }}</h2>
       <div id="prepared"></div>
       <p>Missing masks become black frames. A completed run with no tracked poses stays in the results. A clip counts as a fall if the detector confirms at least one alert.</p>
     </div>
     <div id="outcome" class="panel" hidden>
+      {% if testing %}
+      <h2 id="roleTitle"></h2>
+      <p>Review uncertain alerts alongside the activity labels. The score measures evidence and has no probability interpretation.</p>
+      <p>Each cell shows the classification, first alert in milliseconds and usable tracking percentage.
+        A dash indicates an unavailable measurement.</p>
+      <div id="side"></div>
+      <h2>Confusion matrices and availability</h2>
+      <p>Completed clips include tracking losses. Technical failures count toward the processing failure rate.</p>
+      <div id="overallStudy"></div>
+      <h2>Paired differences</h2>
+      <p>Accuracy differences use reference minus comparator on shared completed clips. Positive values favour the reference.</p>
+      <div id="differences"></div>
+      <details><summary>Activity breakdown</summary><div id="activitiesStudy"></div></details>
+      <details><summary>Tracking, errors and alert timing</summary><div id="trialsStudy"></div></details>
+      <p id="keepConfig"></p>
+      {% else %}
       <h2>Paired results</h2>
       <p id="gap"></p>
       <div id="pairs"></div>
@@ -152,6 +215,7 @@
       <p>Metrics use completed pairs only. Pose success counts frames with a pose across those clips.
         Undefined rates appear as -. Failure counts include all selected videos.</p>
       <div id="scores"></div>
+      {% endif %}
       <h2>Export results</h2>
       <div id="exports" class="controls"></div>
     </div>
