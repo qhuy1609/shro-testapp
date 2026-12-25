@@ -48,11 +48,13 @@ On a computer, open the local address above. On a phone, sign in at your existin
 
 Choose the rear or front camera, tap **Start camera** and allow access. Keep the tab visible and the screen awake. Leaving the tab pauses monitoring, and you can tap **Start camera** to resume.
 
+**Silhouette** is the default. The browser segments the person and sends the binary preview to the pose tracker. **RGB** uses the original colour input for both tracking and display. Set `privacy.allow_rgb_preview: false` in `config.yaml` to restrict the dashboard to silhouettes. Each input change resets tracking and alerts. Stand upright to establish a new reference.
+
 Frames, landmarks, scores and alerts stay in browser memory. Reloading or logging out clears the alert list. Flask stores local accounts in SQLite. The dashboard only ever uses the browser detector, even when the camera is unavailable or permission is denied.
 
 ## Required MediaPipe model
 
-Current MediaPipe releases ship the Pose Landmarker model separately from the Python package. Download the official Lite bundle once during setup:
+The dashboard and paired video comparison use Pose Landmarker Lite and a separate human segmenter. Existing installations can add the segmenter with `python scripts/download_mediapipe_model.py --segmenter-only`. Download both local assets during setup:
 
 ```bash
 python scripts/download_mediapipe_model.py

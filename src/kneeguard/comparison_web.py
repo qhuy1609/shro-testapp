@@ -325,6 +325,7 @@ def install_comparison(app, cfg, protected, sessions, current_batch):
             "comparison.html", defaults=cfg.get("pose_v2", DEFAULTS), limit=app.config["MAX_CONTENT_LENGTH"],
             runtime=url_for("device_asset", name="vision_bundle.mjs"),
             model=url_for("device_asset", name="pose.task"),
+            segmenter=url_for("device_asset", name="person.tflite"),
             decoder=url_for("device_asset", name="mediabunny.min.mjs"),
         )
 

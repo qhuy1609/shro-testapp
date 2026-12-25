@@ -11,6 +11,41 @@ from .geometry import mean_visibility
 from .models import Landmark, PoseResult
 
 
+def person_mask_path(config: dict) -> Path:
+    return Path(config["model_path"]).with_name("selfie_segmenter.tflite")
+
+
+class PersonSegmenter:
+    """Generate foreground probabilities without estimating landmarks on the source."""
+
+    def __init__(self, config: dict) -> None:
+        import mediapipe as mp
+
+        path = person_mask_path(config)
+        if not path.is_file():
+            raise FileNotFoundError("Run scripts/download_mediapipe_model.py --segmenter-only.")
+        self.mp = mp
+        self.model = mp.tasks.vision.ImageSegmenter.create_from_options(
+            mp.tasks.vision.ImageSegmenterOptions(
+                base_options=mp.tasks.BaseOptions(model_asset_path=str(path)),
+                running_mode=mp.tasks.vision.RunningMode.VIDEO,
+                output_confidence_masks=True,
+                output_category_mask=False,
+            )
+        )
+
+    def probabilities(self, frame: np.ndarray, timestamp: float) -> Optional[np.ndarray]:
+        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        image = self.mp.Image(image_format=self.mp.ImageFormat.SRGB, data=rgb)
+        result = self.model.segment_for_video(image, round(timestamp * 1000))
+        if not result.confidence_masks:
+            return None
+        return result.confidence_masks[0].numpy_view().reshape(frame.shape[:2]).copy()
+
+    def close(self) -> None:
+        self.model.close()
+
+
 class MediaPipePoseEstimator:
     """MediaPipe pose wrapper supporting the current Tasks API and legacy Solutions API."""
 

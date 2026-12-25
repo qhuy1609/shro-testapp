@@ -195,6 +195,59 @@ def test_study_workflow(app, monkeypatch) -> None:
     assert "overlap" in wait(client)["rows"][0]["error"]
 
 
+def test_paired_mask_never_uses_source_pose(monkeypatch) -> None:
+    from contextlib import ExitStack
+
+    import kneeguard.study as study
+    from kneeguard.config import load_config
+
+    source = np.full((80, 100, 3), 64, np.uint8)
+    masks = np.zeros(source.shape[:2], np.float32)
+    masks[10:40, 20:50] = .8
+    expected = np.repeat((masks > .5)[..., None], 3, axis=2).astype(np.uint8) * 255
+    seen = []
+
+    class Segment:
+        def __init__(self, cfg: dict) -> None:
+            pass
+
+        def probabilities(self, frame: np.ndarray, t: float) -> np.ndarray | None:
+            assert frame is source
+            return masks if t == 0 else None
+
+        def close(self) -> None:
+            pass
+
+    class Pose:
+        mode = "tasks"
+
+        def __init__(self, cfg: dict) -> None:
+            pass
+
+        def process(self, frame: np.ndarray, t: float) -> PoseResult:
+            seen.append(frame.copy())
+            return PoseResult(landmarks={11: Landmark(.4, .4)})
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(study, "MediaPipePoseEstimator", Pose)
+    monkeypatch.setattr(study, "PersonSegmenter", Segment)
+    settings = dict(experiment_id="test", rq2=True, thresholds={"pose-v2": DEFAULTS})
+    paired = Clip(["rgb-pose", "silhouette-pose"], settings, load_config(ROOT))
+    with ExitStack() as scope:
+        paired.open(scope)
+        for t in (0, .1):
+            paired.process(source, t, {"empty_masks": 0})
+    assert not paired.errors
+    assert set(paired.estimators) == {"rgb", "silhouette"}
+    assert len(seen) == 4
+    assert np.array_equal(seen[0], source) and np.array_equal(seen[2], source)
+    assert np.array_equal(seen[1], expected)
+    assert not seen[3].any()
+    assert not paired.frames["silhouette-pose"][-1]["pose_available"]
+
+
 def test_independent_representation_inputs(monkeypatch) -> None:
     from contextlib import ExitStack
 

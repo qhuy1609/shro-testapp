@@ -5,6 +5,7 @@ app:
   default_camera_index: 0
 
 privacy:
+  allow_rgb_preview: true
   allow_temp_uploads: false
   save_silhouette_snapshots: false
   event_retention_days: 30

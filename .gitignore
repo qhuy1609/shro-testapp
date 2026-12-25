@@ -26,6 +26,7 @@ AGENTS.md
 models/*.pt
 models/*.onnx
 models/*.task
+models/selfie_segmenter.tflite
 
 # Research inputs, runs and downloads saved in the project root
 research/runs/

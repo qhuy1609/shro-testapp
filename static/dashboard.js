@@ -1,10 +1,22 @@
-import {startDevice} from './device-camera.js';
+﻿import {startDevice} from './device-camera.js';
 
 const el = id => document.getElementById(id);
 const config = JSON.parse(el('device-config').textContent);
 const canvas = el('silhouette');
 const localEvents = [];
-let stopDevice;
+let device;
+const input = el('input-mode');
+// Browser history may restore an old form value. Always begin with the private input.
+input.value = 'silhouette';
+let selected = input.value;
+
+function resetPreview() {
+  canvas.width = 640;
+  canvas.height = 360;
+  canvas.setAttribute('aria-label', (input.value === 'rgb' ? 'RGB' : 'Silhouette') + ' camera preview');
+  el('alert').hidden = true;
+  status();
+}
 
 function status({state = 'idle', message = 'Idle', score = 0, fps = 0, latency_ms = 0} = {}) {
   el('state-pill').textContent = state.replaceAll('_', ' ').toUpperCase();
@@ -39,13 +51,11 @@ function renderEvents(items) {
 }
 
 function stopLocal(message = '') {
-  stopDevice?.();
-  stopDevice = null;
-  canvas.width = 640;
-  canvas.height = 360;
+  device?.stop();
+  device = null;
+  resetPreview();
   el('start').disabled = false;
   el('stop').disabled = true;
-  el('alert').hidden = true;
   status({message: message || 'Idle'});
   notice(message);
 }
@@ -55,7 +65,11 @@ function showFrame(image, result) {
     canvas.width = image.width;
     canvas.height = image.height;
   }
-  canvas.getContext('2d').putImageData(image, 0, 0);
+  try {
+    canvas.getContext('2d').drawImage(image, 0, 0);
+  } finally {
+    image.close();
+  }
   notice();
   status(result);
   if (result.confirmed_now) {
@@ -75,18 +89,30 @@ function startLocal() {
   el('stop').disabled = false;
   notice('Opening camera and loading the detector…');
   // Defer synchronous capability errors until the cleanup function is assigned.
-  stopDevice = startDevice(config, el('facing').value, showFrame, error => queueMicrotask(() => stopLocal(error)));
+  const session = startDevice(config, el('facing').value, input.value, showFrame, error => queueMicrotask(() => {
+    if (device === session) stopLocal(error);
+  }));
+  device = session;
 }
 
+input.oninput = input.onchange = () => {
+  if (input.value === selected) return;
+  selected = input.value;
+  resetPreview();
+  if (device) {
+    notice('Switching input. Stand upright to establish a new reference.');
+    device.switchMode(input.value);
+  }
+};
 el('facing').onchange = () => {
-  if (stopDevice) startLocal();
+  if (device) startLocal();
 };
 el('start').onclick = startLocal;
 el('stop').onclick = () => stopLocal('Monitoring stopped.');
 window.addEventListener('pagehide', pause);
 
 function pause() {
-  if (stopDevice) stopLocal('Monitoring paused. Tap Start camera to resume.');
+  if (device) stopLocal('Monitoring paused. Tap Start camera to resume.');
 }
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) pause();
@@ -96,5 +122,6 @@ window.addEventListener('pageshow', event => {
 });
 document.querySelector('.topbar a').addEventListener('click', pause);
 
+resetPreview();
 renderEvents(localEvents);
 if (!isSecureContext) notice('Open this page over HTTPS or localhost to use your camera.');

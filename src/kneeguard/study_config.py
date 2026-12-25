@@ -9,6 +9,7 @@ from pathlib import Path
 import cv2
 from itsdangerous import BadData, URLSafeSerializer
 
+from .pose import person_mask_path
 from .research import META, InvalidTrial, configuration, metadata
 from .temporal import DEFAULTS
 
@@ -115,6 +116,11 @@ def prepare_study(body: dict, cfg: dict, secret: str) -> tuple[list, dict]:
         raise InvalidTrial("Comparison accepts one shared pose settings object.")
     if rq2:
         rules = {"pose-v2": thresholds(params.get("pose-v2", cfg.get("pose_v2", DEFAULTS)))}
+        mask_path = person_mask_path(cfg["pose"])
+        runtime["segmentation_model"] = dict(
+            name=mask_path.name,
+            sha256=hashlib.sha256(mask_path.read_bytes()).hexdigest() if mask_path.is_file() else None,
+        )
     else:
         rules = {name: thresholds(params.get(name, {})) for name in ("pose-v2", "mask-v1")}
     signer = study_signer(secret)
@@ -125,6 +131,7 @@ def prepare_study(body: dict, cfg: dict, secret: str) -> tuple[list, dict]:
             raise InvalidTrial("Select the paired comparison for device measurements.")
         device = device_settings(body["device"])
         runtime["execution"] = "Browser MediaPipe VIDEO, Pose v2"
+        runtime["detection"]["pose"]["output_segmentation_masks"] = False
         runtime["browser_packages"] = json.loads(
             (Path(__file__).parents[2] / "package.json").read_text(encoding="utf-8")
         )["dependencies"]
@@ -184,7 +191,7 @@ def prepare_study(body: dict, cfg: dict, secret: str) -> tuple[list, dict]:
             hypothesis="<10% drop in accuracy.",
             primary_metric="relative_drop_percent = 100 * (rgb_accuracy - silhouette_accuracy) / rgb_accuracy",
             input_order=["Full RGB", "Silhouette-only"],
-            silhouette_input="Thresholded full-frame foreground, 0 or 255 replicated across channels",
+            silhouette_input="MediaPipe Image Segmenter, full-frame person mask, 0 or 255 replicated across channels",
             inference="Identical pose-v2 thresholds and separate MediaPipe VIDEO trackers per clip",
             bootstrap="95% paired cluster percentile interval, 2000 draws, seed 315",
         )

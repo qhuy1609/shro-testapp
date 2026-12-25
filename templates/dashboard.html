@@ -11,12 +11,18 @@
         <option value="user">Front camera</option>
       </select>
     </label>
+    <label>Input mode
+      <select id="input-mode">
+        <option value="silhouette" selected>Silhouette</option>
+        {% if device_settings.allowRGB %}<option value="rgb">RGB</option>{% endif %}
+      </select>
+    </label>
     <button id="start">Start camera</button>
     <button id="stop" disabled>Stop</button>
   </div>
   <p id="notice" role="status" hidden></p>
   <p id="alert" role="alert" hidden></p>
-  <canvas id="silhouette" width="640" height="360" aria-label="On-device silhouette"></canvas>
+  <canvas id="silhouette" width="640" height="360" aria-label="Silhouette camera preview"></canvas>
 </section>
 
 <h2>Live status</h2>

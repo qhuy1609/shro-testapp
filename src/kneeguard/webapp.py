@@ -19,6 +19,7 @@ from flask import (
 )
 
 from .config import load_config
+from .pose import person_mask_path
 from .research_web import install_research
 from .storage import LocalStore
 
@@ -99,9 +100,11 @@ def create_app(root: Path) -> Flask:
             "dashboard.html",
             username=session["username"],
             device_settings={
+                "allowRGB": cfg["privacy"]["allow_rgb_preview"] is True,
                 "pose": {key: value for key, value in cfg["pose"].items() if key != "model_path"},
                 "processing": cfg["processing"],
-                "logic": cfg["pose_v2"],
+                "rules": cfg["pose_v2"],
+                "segmenter": url_for("device_asset", name="person.tflite"),
                 "model": url_for("device_asset", name="pose.task"),
                 "runtime": url_for("device_asset", name="vision_bundle.mjs"),
             },
@@ -113,6 +116,7 @@ def create_app(root: Path) -> Flask:
         mime_types = {
             "mediabunny.min.mjs": "text/javascript",
             "pose.task": "application/octet-stream",
+            "person.tflite": "application/octet-stream",
             "vision_bundle.mjs": "text/javascript",
             "wasm/vision_wasm_module_internal.js": "text/javascript",
             "wasm/vision_wasm_module_internal.wasm": "application/wasm",
@@ -123,6 +127,8 @@ def create_app(root: Path) -> Flask:
             path = root / "node_modules" / "mediabunny" / "dist" / "bundles" / name
         elif name == "pose.task":
             path = Path(cfg["pose"]["model_path"])
+        elif name == "person.tflite":
+            path = person_mask_path(cfg["pose"])
         else:
             path = root / "node_modules" / "@mediapipe" / "tasks-vision" / name
         if not path.is_file():

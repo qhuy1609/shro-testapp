@@ -1,50 +1,6 @@
-import {PoseTemporal, poseFeatures} from './temporal.mjs';
-import {binaryImage, createTracker} from './pose-runtime.mjs';
+import {canvas, createTracker, tracker} from './pose-runtime.mjs';
 
 const now = () => performance.now();
-
-function canvas(width, height) {
-  const context = new OffscreenCanvas(width, height).getContext('2d', {alpha: false});
-  if (!context) throw Error('Canvas unavailable.');
-  return context;
-}
-
-function tracker(model, config, segment, width, height) {
-  const rules = config.rules;
-  const detector = new PoseTemporal(rules);
-  const mask = segment && canvas(width, height);
-  function process(frame, timestamp) {
-    const clock = Math.round(timestamp) + 1;
-    const start = now();
-    let available = null;
-    if (segment) {
-      available = false;
-      segment.detectForVideo(frame, clock, result => {
-        const pixels = result.segmentationMasks?.[0]?.getAsFloat32Array();
-        const image = binaryImage(width, height, pixels, config.pose.segmentation_threshold);
-        available = pixels?.some(value => value >= config.pose.segmentation_threshold) ?? false;
-        mask.putImageData(image, 0, 0);
-      });
-      frame = mask.canvas;
-    }
-    const inference = now();
-    let points;
-    model.detectForVideo(frame, clock, result => { points = result.landmarks[0] || []; });
-    const features = now();
-    const obs = poseFeatures(available === false ? [] : points, width, height, rules);
-    const decision = now();
-    const {time, ...result} = detector.update(timestamp / 1000, obs);
-    const end = now();
-    if (available === false) result.reason = 'empty mask';
-    return {
-      ...result, timestamp_ms: timestamp, pose_available: !!points.length && available !== false,
-      mask_available: available, extrapolated: available === false && !!points.length,
-      segmentation_ms: segment ? inference - start : null, pose_ms: features - inference,
-      feature_ms: decision - features, decision_ms: end - decision,
-    };
-  }
-  return process;
-}
 
 export function summarize(representation, times, duration, frameTime, generation) {
   const count = times.length;
@@ -111,8 +67,7 @@ async function runPass({file, config, representation, retain}) {
   try {
     const track = await input.getPrimaryVideoTrack();
     if (!track || !(await track.canDecode())) throw Error('Unsupported video codec.');
-    if (representation === 'silhouette') segment = await createTracker(config);
-    model = await createTracker({...config, secondTracker: !!segment});
+    ({model, segment} = await createTracker(config, representation));
     return await measure(track, VideoSampleSink, config, representation, retain, model, segment);
   } finally {
     model?.close();

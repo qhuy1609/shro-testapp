@@ -22,6 +22,7 @@ DEFAULTS: Dict[str, Any] = {
     },
     "privacy": {
         "allow_temp_uploads": False,
+        "allow_rgb_preview": True,
         "save_silhouette_snapshots": False,
         "event_retention_days": 30,
         "show_landmarks": True,

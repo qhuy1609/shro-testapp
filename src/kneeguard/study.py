@@ -14,7 +14,7 @@ from .comparison_web import Experiment
 from .detector_comparison import failure, originals
 from .models import PoseResult
 from .pipeline import FallDetectionPipeline
-from .pose import MediaPipePoseEstimator
+from .pose import MediaPipePoseEstimator, PersonSegmenter
 from .research import Cancelled, InvalidTrial
 from .study_config import MODES, lock_settings
 from .study_report import archive, report
@@ -74,6 +74,8 @@ class Clip:
         self.baselines = {}
         self.rules = {}
         self.threshold = cfg["pose"]["segmentation_threshold"]
+        self.paired = settings.get("rq2", False)
+        self.segmenter = None
         self.params = settings["thresholds"]
 
     def open(self, stack: ExitStack) -> None:
@@ -84,6 +86,10 @@ class Clip:
             if not modes:
                 continue
             try:
+                if kind == "segment" and self.paired:
+                    self.segmenter = PersonSegmenter(self.cfg["pose"])
+                    stack.callback(self.segmenter.close)
+                    continue
                 if kind+"-baseline" in modes:
                     pipe = FallDetectionPipeline(self.cfg, legacy=True)
                     stack.callback(pipe.close)
@@ -146,7 +152,10 @@ class Clip:
             return
         try:
             start = time.perf_counter()
-            generated = self.estimators["segment"].process(image, t).segmentation_mask
+            if self.paired:
+                generated = self.segmenter.probabilities(image, t)
+            else:
+                generated = self.estimators["segment"].process(image, t).segmentation_mask
             mask = np.zeros(image.shape[:2], np.uint8) if generated is None else (
                 generated >= self.threshold).astype(np.uint8)
             if mask.shape != image.shape[:2]:

@@ -1,17 +1,22 @@
-﻿// Only the private video element and worker see camera pixels.
-export function startDevice(config, facing, onResult, onError) {
+﻿// The camera source stays detached. Only the selected preview leaves the worker.
+export function startDevice(config, facing, mode, onResult, onError) {
   const video = document.createElement('video');
   video.muted = true;
   video.playsInline = true;
   let worker, wakeLock, timer, watchdog, stopped = false;
-  let lastCapture = 0, frames = 0, fps = 0, clock = performance.now();
+  let lastCapture, frames, fps, clock, frameWidth, frameHeight;
   const interval = 1000 / Math.max(1, config.processing.max_fps);
 
-  function stop() {
-    stopped = true;
+  function stopPipeline() {
     clearTimeout(timer);
     clearTimeout(watchdog);
     worker?.terminate();
+    worker = null;
+  }
+
+  function stop() {
+    stopped = true;
+    stopPipeline();
     video.srcObject?.getTracks().forEach(track => track.stop());
     video.srcObject = null;
     wakeLock?.release().catch(() => {});
@@ -21,10 +26,10 @@ export function startDevice(config, facing, onResult, onError) {
     if (!stopped) onError(message);
   }
 
-  async function capture() {
-    if (stopped) return;
+  async function capture(owner) {
+    if (stopped || owner !== worker) return;
     if (video.readyState < 2 || video.paused) {
-      timer = setTimeout(capture, 100);
+      timer = setTimeout(() => capture(owner), 100);
       return;
     }
     const time = performance.now();
@@ -32,11 +37,17 @@ export function startDevice(config, facing, onResult, onError) {
     const width = Math.min(video.videoWidth, config.processing.target_width);
     const height = Math.max(1, Math.floor(video.videoHeight * width / video.videoWidth));
     try {
+      if (frameWidth && (frameWidth !== width || frameHeight !== height)) {
+        startPipeline();
+        return;
+      }
+      frameWidth = width;
+      frameHeight = height;
       const frame = await createImageBitmap(video, {resizeWidth: width, resizeHeight: height});
-      if (stopped) return frame.close();
-      worker.postMessage({frame, time}, [frame]);
+      if (stopped || owner !== worker) return frame.close();
+      owner.postMessage({frame, time}, [frame]);
     } catch {
-      fail('Camera capture failed. Restart the camera or try another browser.');
+      if (owner === worker) fail('Camera capture failed. Restart the camera or try another browser.');
     }
   }
 
@@ -45,8 +56,15 @@ export function startDevice(config, facing, onResult, onError) {
     watchdog = setTimeout(() => fail('Monitoring stalled. Tap Start camera to retry.'), 20000);
   }
 
-  function receive({data}) {
-    if (stopped) return;
+  function receive(owner, data) {
+    if (stopped || owner !== worker) {
+      data.image?.close();
+      return;
+    }
+    if (!data.error && data.mode !== mode) {
+      data.image?.close();
+      return fail('Unexpected detector input. Restart the camera.');
+    }
     if (data.error) {
       fail(data.error === 'load' ? 'Could not load the detector. Check your connection and sign in again.'
                                 : 'Detector failed. Restart the camera or try another browser.');
@@ -55,7 +73,7 @@ export function startDevice(config, facing, onResult, onError) {
     resetWatchdog();
     if (data.ready) {
       clock = performance.now();
-      capture();
+      capture(owner);
       return;
     }
     const now = performance.now();
@@ -66,8 +84,9 @@ export function startDevice(config, facing, onResult, onError) {
       clock = now;
     }
     onResult(data.image, {...data.status, fps, latency_ms: Math.round(data.latency_ms)});
+    if (stopped || owner !== worker) return;
     // Schedule only after the previous result. Slow devices never build up a frame queue.
-    timer = setTimeout(capture, Math.max(0, interval - (now - lastCapture)));
+    timer = setTimeout(() => capture(owner), Math.max(0, interval - (now - lastCapture)));
   }
 
   async function open() {
@@ -102,12 +121,34 @@ export function startDevice(config, facing, onResult, onError) {
       if (stopped) lock.release().catch(() => {});
       else wakeLock = lock;
     }).catch(() => {});
+    startPipeline();
+  }
+
+  function startPipeline() {
+    stopPipeline();
+    frames = fps = lastCapture = frameWidth = frameHeight = 0;
+    resetWatchdog();
     worker = new Worker(new URL('./pose-worker.js', import.meta.url), {type: 'module'});
-    worker.onerror = () => fail('Detector unavailable. Check the installation and reload the page.');
-    worker.onmessage = receive;
-    worker.postMessage({config});
+    const owner = worker;
+    worker.onerror = () => {
+      if (owner === worker) fail('Detector unavailable. Check the installation and reload the page.');
+    };
+    worker.onmessage = ({data}) => receive(owner, data);
+    worker.postMessage({config, mode});
+  }
+
+  function switchMode(next) {
+    if (stopped || mode === next) return;
+    mode = next;
+    // During getUserMedia or play, open() will pick up the latest selection.
+    if (!worker) return;
+    try {
+      startPipeline();
+    } catch {
+      fail('Could not switch inputs. Restart the camera.');
+    }
   }
 
   open().catch(() => fail('Unable to start on-device detection. Reload and try again.'));
-  return stop;
+  return {stop, switchMode};
 }

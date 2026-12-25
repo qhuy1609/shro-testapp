@@ -64,6 +64,7 @@ export async function measureClip(file, data, lab, progress, signal) {
       data.rows.some(row => row.sha256 === sha256))) return {sha256};
   const {pose, width, rules} = data.local;
   const config = {pose, width, rules, runtime: lab.runtime, model: lab.model,
+    segmenter: lab.segmenter,
     decoder: new URL(lab.decoder, location.href).href};
   const result = await sequentialPasses(data.device.repetitions, async (representation, repetition) => {
     signal.throwIfAborted();
