@@ -1,6 +1,6 @@
-﻿import {FallDetector, observe} from './fall-logic.mjs';
+﻿import {PoseTemporal, poseFeatures} from './temporal.mjs';
 
-let model, detector, threshold, previous;
+let model, detector, threshold, rules;
 
 async function load(config) {
   const runtime = new URL(config.runtime, self.location.href);
@@ -17,22 +17,31 @@ async function load(config) {
     outputSegmentationMasks: true,
   });
   threshold = pose.segmentation_threshold;
-  detector = new FallDetector(config.logic);
+  rules = config.logic;
+  detector = new PoseTemporal(rules);
   self.postMessage({ready: true});
 }
 
 function processFrame(frame, time) {
   const started = performance.now();
   // MediaPipe owns the mask for the duration of the callback.
-  model.detectForVideo(frame, time, result => {
-    const points = result.landmarks[0] || [];
-    const mask = result.segmentationMasks?.[0];
+  model.detectForVideo(frame, time, inference => {
+    const points = inference.landmarks[0] || [];
+    const mask = inference.segmentationMasks?.[0];
     const width = mask?.width || frame.width;
     const height = mask?.height || frame.height;
     const pixels = mask?.getAsFloat32Array();
-    const obs = observe(points, width, height, pixels, threshold, time / 1000, previous);
-    if (points.length) previous = obs;
-    const status = detector.update(obs);
+    const obs = poseFeatures(points, frame.width, frame.height, rules);
+    const result = detector.update(time / 1000, obs);
+    const states = {
+      normal: 'safe', possible_fall: 'falling', confirmed_fall: 'fall_confirmed',
+      recovery: 'recovery', tracking_unavailable: 'no_pose',
+    };
+    const status = {
+      state: states[result.state], score: result.score ?? 0, confirmed_now: result.confirmed_now,
+      message: result.state === 'confirmed_fall' ? 'Fall confirmed' :
+        result.reason || result.state.replaceAll('_', ' '),
+    };
     const image = new ImageData(width, height);
     const rgba = new Uint32Array(image.data.buffer);
     rgba.fill(0xff000000);

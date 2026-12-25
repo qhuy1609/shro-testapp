@@ -1,4 +1,4 @@
-"""Versioned Testing Mode inputs and development/evaluation boundary."""
+﻿"""Versioned Testing Mode inputs and development/evaluation boundary."""
 
 import hashlib
 import math
@@ -94,7 +94,13 @@ def prepare_study(body: dict, cfg: dict, secret: str) -> tuple[list, dict]:
         source.update(Path(__file__).with_name(module+".py").read_bytes())
     runtime = configuration(cfg)
     runtime.update(opencv=cv2.__version__, experiment_source_sha256=source.hexdigest())
-    modes = body.get("modes")
+    rq2 = body.get("mode") == "rq2"
+    expected = ["rgb-pose", "silhouette-pose"]
+    modes = body.get("modes", expected if rq2 else None)
+    if rq2 and any(key in body for key in ("options", "split", "training")):
+        raise InvalidTrial("Use only the matched recording inputs and shared pose profile.")
+    if rq2 and modes != expected:
+        raise InvalidTrial("RQ2 requires the matched RGB and silhouette pose pair.")
     if not isinstance(modes, list) or not modes or any(
         not isinstance(mode, str) or mode not in MODES for mode in modes
     ) or len(set(modes)) != len(modes):
@@ -104,7 +110,12 @@ def prepare_study(body: dict, cfg: dict, secret: str) -> tuple[list, dict]:
         raise InvalidTrial("Invalid detector settings.")
     if role != "development" and params:
         raise InvalidTrial("Edit thresholds on development data only.")
-    rules = {name: thresholds(params.get(name, {})) for name in ("pose-v2", "mask-v1")}
+    if rq2 and params.keys() - {"pose-v2"}:
+        raise InvalidTrial("RQ2 accepts one shared pose settings object.")
+    if rq2:
+        rules = {"pose-v2": thresholds(params.get("pose-v2", cfg.get("pose_v2", DEFAULTS)))}
+    else:
+        rules = {name: thresholds(params.get(name, {})) for name in ("pose-v2", "mask-v1")}
     signer = study_signer(secret)
     prior = {}
     if role == "exploratory" and body.get("lock"):
@@ -116,6 +127,11 @@ def prepare_study(body: dict, cfg: dict, secret: str) -> tuple[list, dict]:
             prior = signer.loads(body["lock"])
         except BadData:
             raise InvalidTrial("Invalid lock. Use the original Flask installation and secret.") from None
+        if rq2 and (prior.get("modes") != expected or set(prior.get("thresholds", {})) != {"pose-v2"}):
+            raise InvalidTrial("This development lock uses a different protocol.")
+        if rq2:
+            runtime["detection"]["fall_logic"] = prior["thresholds"]["pose-v2"]
+            runtime["detection"]["weights"] = prior["thresholds"]["pose-v2"]["weights"]
         if prior["runtime"] != runtime:
             raise InvalidTrial("Detector source, environment or model differs from development.")
     if role == "development" and prior:
@@ -140,10 +156,28 @@ def prepare_study(body: dict, cfg: dict, secret: str) -> tuple[list, dict]:
     settings["latency"] = "Mean milliseconds per frame. Shared stages are counted once per mode."
     settings["classification"] = "Any confirmation per clip, including early alerts. Failures excluded."
     settings["score"] = "Weighted evidence, uncalibrated. All initial thresholds are hypotheses."
-    settings["baseline"] = "baseline-v1"
-    settings["pose"] = "Separate MediaPipe VIDEO instances by representation, shared within a representation"
+    if rq2:
+        runtime["detection"]["fall_logic"] = rules["pose-v2"]
+        runtime["detection"]["weights"] = rules["pose-v2"]["weights"]
+        settings.update(
+            rq2=True,
+            representation_ids={"rgb-pose": "Full RGB", "silhouette-pose": "Silhouette-only"},
+            paired_denominator="Both branches completed. No tracking still counts as a completed observation.",
+            binary_mask_threshold=cfg["pose"]["segmentation_threshold"],
+            calibration_policy="One signed pose profile shared across both representations",
+            question="RQ2: Does silhouette-only input cause significant accuracy loss vs. full RGB?",
+            hypothesis="<10% drop in accuracy.",
+            primary_metric="relative_drop_percent = 100 * (rgb_accuracy - silhouette_accuracy) / rgb_accuracy",
+            input_order=["Full RGB", "Silhouette-only"],
+            silhouette_input="Thresholded full-frame foreground, 0 or 255 replicated across channels",
+            inference="Identical pose-v2 thresholds and separate MediaPipe VIDEO trackers per clip",
+            bootstrap="95% paired cluster percentile interval, 2000 draws, seed 315",
+        )
+    else:
+        settings["baseline"] = "baseline-v1"
+    settings["pose"] = "Independent MediaPipe VIDEO instances per representation"
     settings["paired_seed"] = 315
-    settings["browser_rules"] = "static/temporal.mjs (differential test only)"
+    settings["browser_rules"] = "static/temporal.mjs"
     settings["dependencies"] = {name: version(name) for name in ("Flask", "itsdangerous", "av", "numpy")}
     settings["units"] = {
         "angle": "degrees from image vertical",

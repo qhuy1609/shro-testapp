@@ -1,4 +1,4 @@
-"""Research-only routes. One session-owned experiment, one background worker at a time."""
+﻿"""Research-only routes. One session-owned experiment, one background worker at a time."""
 
 import hashlib
 import io
@@ -13,7 +13,7 @@ from pathlib import Path
 from threading import Event, Lock, RLock, Thread, Timer
 
 import cv2
-from flask import abort, jsonify, render_template, request, send_file, session
+from flask import abort, redirect, url_for, jsonify, render_template, request, send_file, session
 
 from . import __version__
 from .comparison_data import (
@@ -322,13 +322,13 @@ def install_comparison(app, cfg, protected, sessions, current_batch):
         from .temporal import DEFAULTS
 
         return render_template(
-            "comparison.html", advanced=False, defaults=DEFAULTS, limit=app.config["MAX_CONTENT_LENGTH"]
+            "comparison.html", defaults=cfg.get("pose_v2", DEFAULTS), limit=app.config["MAX_CONTENT_LENGTH"]
         )
 
     @app.get("/research/comparison/advanced")
     @protected
     def advanced_training():
-        return render_template("comparison.html", advanced=True, limit=app.config["MAX_CONTENT_LENGTH"])
+        return redirect(url_for("comparison"))
 
     @app.get("/research/comparison/status")
     @protected
@@ -358,17 +358,17 @@ def install_comparison(app, cfg, protected, sessions, current_batch):
             return jsonify(error="Confirm research consent."), 400
         try:
             # Older training clients sent options before the mode selector existed.
-            mode = body.get("mode", "advanced" if "options" in body else "detector")
-            if not isinstance(mode, str) or mode not in ("detector", "advanced", "study"):
+            mode = body.get("mode", "advanced" if "options" in body else "rq2")
+            if not isinstance(mode, str) or mode not in ("detector", "advanced", "study", "rq2"):
                 raise InvalidTrial("Unknown comparison mode.")
-            if mode != "study" and request.content_length > 512 * 1024:
+            if mode not in ("study", "rq2") and request.content_length > 512 * 1024:
                 abort(413)
-            if mode == "study":
+            if mode in ("study", "rq2"):
                 from .study import Study
                 from .study_config import prepare_study, study_signer
 
-                opts = None
-                rows, settings = prepare_study(body, cfg, app.secret_key)
+                rows, settings = prepare_study(dict(body, mode=mode), cfg, app.secret_key)
+                opts = settings
                 experiment = Study
             elif mode == "detector":
                 from .detector_comparison import DetectorExperiment, testing_rows
@@ -390,7 +390,7 @@ def install_comparison(app, cfg, protected, sessions, current_batch):
                     ), 409
                 owner = session["owner"]
                 job = experiment(owner, rows, opts, cfg, sessions[owner])
-                if mode == "study":
+                if mode in ("study", "rq2"):
                     job.settings.update(settings)
                     job.signer = study_signer(app.secret_key)
                 workspace = job

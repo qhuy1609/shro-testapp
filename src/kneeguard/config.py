@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import copy
 import os
@@ -91,7 +91,10 @@ def load_config(root: Path) -> Dict[str, Any]:
     if load_dotenv:
         load_dotenv(root / ".env")
 
+    from .temporal import DEFAULTS as pose_defaults
+
     cfg = copy.deepcopy(DEFAULTS)
+    cfg["pose_v2"] = copy.deepcopy(pose_defaults)
     path = root / "config.yaml"
     if path.exists():
         with path.open("r", encoding="utf-8") as handle:

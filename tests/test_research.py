@@ -1,4 +1,4 @@
-import csv
+﻿import csv
 import io
 import json
 import uuid
@@ -164,11 +164,11 @@ def test_video_clock_reset_and_cleanup(tmp_path, monkeypatch):
         assert row["warning"] and row["frame_count"] == 4
         assert frames[0]["downward_velocity"] is None
         assert frames[0]["state"] == "safe"
-        if index == 0:
-            assert frames[1]["downward_velocity"] == pytest.approx(1.5)
-            assert frames[-1]["state"] == "falling"
-        else:
-            assert frames[1]["downward_velocity"] == 0
+        # Four frames over 400 ms cannot arm pose-v2's upright reference.
+        assert all(f["downward_velocity"] is None for f in frames)
+        assert frames[-1]["state"] == ("no_pose" if index == 0 else "safe")
+        assert not any(f["confirmed_now"] for f in frames)
+        assert research.configuration(cfg)["detection"]["detector"] == "pose-v2"
     assert not list(tmp_path.rglob("*.mp4"))
 
 

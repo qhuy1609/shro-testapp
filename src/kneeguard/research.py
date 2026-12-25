@@ -1,4 +1,4 @@
-"""Offline experiments. Only numeric observations and trial metadata survive decoding."""
+﻿"""Offline experiments. Only numeric observations and trial metadata survive decoding."""
 
 import csv
 import hashlib
@@ -9,7 +9,6 @@ import platform
 import time
 import zipfile
 from collections import Counter
-from dataclasses import asdict
 from importlib.metadata import version
 from pathlib import Path
 from statistics import fmean, median
@@ -19,12 +18,7 @@ import numpy as np
 
 from . import __version__
 from .pipeline import FallDetectionPipeline
-from .state_machine import (
-    SCORE_WEIGHTS,
-    VELOCITY_WINDOW_FRAMES,
-    VELOCITY_WINDOW_SECONDS,
-    LogicConfig,
-)
+from .temporal import DEFAULTS as POSE_DEFAULTS
 
 META = (
     "participant_id",
@@ -76,7 +70,7 @@ FRAME = (
     "confirmed_now",
     "latency_ms",
 )
-PIPELINE = "Python FallDetectionPipeline / MediaPipe Tasks VIDEO"
+PIPELINE = "pose-v2 / MediaPipe Tasks VIDEO"
 MAX_FRAMES = 100000
 
 
@@ -90,7 +84,7 @@ class Cancelled(Exception):
 
 def configuration(cfg):
     settings = {
-        key: dict(cfg[key]) for key in ("pose", "person_detector", "processing", "fall_logic")
+        key: dict(cfg[key]) for key in ("pose", "person_detector", "processing")
     }
     for section in ("pose", "person_detector"):
         path = Path(settings[section]["model_path"])
@@ -99,13 +93,11 @@ def configuration(cfg):
             settings[section]["sha256"] = (
                 hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
             )
-    settings["fall_logic"] = asdict(LogicConfig.from_dict(cfg["fall_logic"]))
-    settings["weights"] = SCORE_WEIGHTS
-    settings["velocity_window"] = dict(
-        seconds=VELOCITY_WINDOW_SECONDS, frames=VELOCITY_WINDOW_FRAMES
-    )
+    settings["fall_logic"] = cfg.get("pose_v2", POSE_DEFAULTS)
+    settings["detector"] = "pose-v2"
+    settings["weights"] = settings["fall_logic"]["weights"]
     source = hashlib.sha256()
-    for module in ("geometry", "pose", "pipeline", "models", "state_machine", "person", "research"):
+    for module in ("geometry", "pose", "pipeline", "models", "state_machine", "person", "research", "temporal"):
         source.update(Path(__file__).with_name(module + ".py").read_bytes())
     settings["effective_processing"] = dict(process_every_n_frames=1, max_fps=None)
     settings["pose"]["backend"] = "MediaPipe Tasks VIDEO"

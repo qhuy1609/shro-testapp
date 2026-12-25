@@ -1,4 +1,4 @@
-"""Clip denominators, paired comparisons and image-free research downloads."""
+﻿"""Clip denominators, paired comparisons and image-free research downloads."""
 
 import csv
 import io
@@ -36,6 +36,8 @@ def independent_groups(rows: list) -> dict:
     groups = {}
     for row in rows:
         members = {(key, row[key].casefold()) for key in ("participant_id", "recording_id") if row[key]}
+        if row.get("sha256"):
+            members.add(("sha256", row["sha256"]))
         if not members:
             return {}
         for existing in groups.values():
@@ -47,14 +49,14 @@ def independent_groups(rows: list) -> dict:
             for r in rows for key in ("participant_id", "recording_id") if r[key]}
 
 
-def report(predictions: list, modes: list) -> list:
+def report(predictions: list, modes: list, *, include_activity: bool = True) -> list:
     result = []
     valid = {}
     for mode in modes:
         trials = [r for r in predictions if r["configuration"] == mode]
         completed = {r["video_id"]: r for r in trials if r["status"] == "completed"}
         valid[mode] = completed
-        activities = sorted({r["activity"] for r in trials if r["activity"]})
+        activities = sorted({r["activity"] for r in trials if r["activity"]}) if include_activity else []
         for activity in ["", *activities]:
             selected = [r for r in trials if not activity or r["activity"] == activity]
             rows = [dict(r, trial_id=r["video_id"]) for r in selected]
@@ -111,6 +113,95 @@ def report(predictions: list, modes: list) -> list:
     return result
 
 
+def rq2_report(predictions: list, modes: list) -> tuple[list, list]:
+    """Compute both matrices on one intersected set, keeping every attempted file."""
+    from .comparison_metrics import MIN_GROUPS
+
+    rgb, silhouette = modes
+    indexed = {}
+    for item in predictions:
+        indexed.setdefault(item["video_id"], {})[item["configuration"]] = item
+    pairs = []
+    shared = []
+    for trials in indexed.values():
+        a, b = trials[rgb], trials[silhouette]
+        complete = all(r["status"] == "completed" for r in (a, b))
+        if complete:
+            shared.extend((a, b))
+        row = {k: v for k, v in a.items() if k in (
+            "video_id", "filename", "ground_truth", "participant_id", "recording_id", "source_dataset",
+            "activity", "lighting", "camera_angle", "distance_m", "condition", "notes",
+            "onset_ms", "end_ms", "sha256", "frames", "width", "height", "empty_masks",
+        )}
+        row.update(paired=complete, processing_status="completed" if complete else "incomplete",
+                   disagreement=a["prediction"] != b["prediction"] if complete else None)
+        for prefix, trial in (("rgb", a), ("silhouette", b)):
+            for key in ("prediction", "classification", "first_alert_ms", "delay_ms", "tracking_success",
+                        "tracking_status", "failure_stage", "alerts", "max_score", "alert_outcome",
+                        "pose_rate", "mask_rate", "status", "error", "unavailable_frames", "early_alert",
+                        "segmentation_ms", "pose_ms", "feature_ms", "decision_ms"):
+                row[prefix + "_" + key] = trial.get(key)
+            row[prefix + "_correct"] = (
+                trial["classification"].startswith("T") if trial["status"] == "completed" else None
+            )
+        pairs.append(row)
+
+    common = [row for row in pairs if row["paired"]]
+    details = report(shared, modes, include_activity=False)
+    contrast = details[-1]
+    contrast["excluded"] = len(pairs) - len(common)
+    contrast["submitted"] = len(pairs)
+    contrast["paired_fraction"] = ratio(len(common), len(pairs))
+    summaries = []
+    for mode, label in zip(modes, ("Full RGB", "Silhouette-only")):
+        stats = next(r for r in details if r["kind"] == "overall" and r["configuration"] == mode)
+        failed = sum(r["status"] != "completed" for r in predictions if r["configuration"] == mode)
+        stats.update(representation=label, detector="pose-v2", technical_failures=failed,
+                     technical_failure_rate=ratio(failed, len(pairs)), submitted=len(pairs))
+        stats["valid_pairs"] = len(common)
+        stats["excluded_count"] = len(pairs) - len(common)
+        summaries.append(stats)
+    rgb_accuracy, silhouette_accuracy = (s["accuracy"] for s in summaries)
+    groups = independent_groups(common)
+    samples = [dict(independent_group=groups[r["video_id"]], rgb_correct=r["rgb_correct"],
+                    silhouette_correct=r["silhouette_correct"]) for r in common] if groups else []
+    bounds, note = paired_interval(samples, 315)
+    low, high = bounds.get("relative_loss_pct", [None, None])
+    loss = contrast["relative_reduction_pct"]
+    evidence = "Inconclusive evidence"
+    if high is not None and high < 10:
+        evidence = "Interval supports a loss below 10%"
+    elif low is not None and low >= 10:
+        evidence = "Interval supports a loss of at least 10%"
+    contrast.update(
+        rgb_accuracy=rgb_accuracy, silhouette_accuracy=silhouette_accuracy,
+        absolute_drop_pp=contrast["difference_pp"], relative_drop_percent=loss,
+        primary_metric="relative_drop_percent", hypothesis="<10% drop in accuracy.",
+        observed_below_10=None if loss is None else loss < 10,
+        excluded_fraction=ratio(len(pairs)-len(common), len(pairs)),
+        groups=len(set(groups.values())), group_minimum=MIN_GROUPS,
+        relative_ci_low_percent=low, relative_ci_high_percent=high, evidence=evidence,
+        interval_note=note if low is not None or len(set(groups.values())) < MIN_GROUPS else
+        "Relative interval unavailable for constant draws or zero resampled RGB accuracy.",
+    )
+    for item in summaries:
+        item.update(
+            processing_failure_rate=item["technical_failure_rate"], failed=item["technical_failures"],
+            completion=ratio(len(common), len(pairs)), selected=len(pairs),
+            tracking_availability=item["tracking_success"],
+        )
+        coverage = item["tracking_success"]
+        item["tracking_failure_rate"] = None if coverage is None else 1 - coverage
+    contrast["observed_result"] = (
+        "undefined" if loss is None else "below 10%" if loss < 10 else "at least 10%"
+    )
+    contrast["interval_method"] = "95% paired cluster bootstrap, 2000 resamples"
+    contrast["metric_definition"] = "Relative loss = 100 * (accuracy RGB - accuracy silhouette) / accuracy RGB"
+    contrast["nominal_threshold_percent"] = 10
+    contrast["absolute_drop_formula"] = "100 * (RGB accuracy - silhouette accuracy) percentage points"
+    return [*summaries, contrast], pairs
+
+
 def svg(title: str, marks: list) -> str:
     return ('<svg xmlns="http://www.w3.org/2000/svg" width="820" height="340" '
             'font-family="sans-serif" fill="#173243"><rect width="100%" height="100%" fill="white"/>'
@@ -120,7 +211,7 @@ def svg(title: str, marks: list) -> str:
 def plots(job, bundle: zipfile.ZipFile) -> None:
     differences = []
     for item in job.summary:
-        mode = item["configuration"]
+        mode = item.get("representation", item["configuration"])
         if item["kind"] == "overall":
             cells = []
             for i, key in enumerate(("TP", "FN", "FP", "TN")):
@@ -129,15 +220,27 @@ def plots(job, bundle: zipfile.ZipFile) -> None:
                 cells.append(f'<rect x="{x}" y="{y}" width="355" height="115" fill="{color}"/>'
                              f'<text x="{x+30}" y="{y+70}" font-size="28">{key} {item[key]}</text>')
             bundle.writestr(f"{mode}-confusion.svg", svg(mode+" / completed clips", cells))
-        if item["kind"] == "paired":
+        if item["kind"] == "paired" and not job.settings.get("rq2"):
             delta = item["difference_pp"]
             y = 70+26*len(differences)
             bar = "" if delta is None else (
                 f'<rect x="{590+min(0,delta*2)}" y="{y-12}" width="{abs(delta)*2}" height="14" fill="#157a70"/>')
             value = "n/a" if delta is None else f"{delta:+.2f}"
             differences.append(f'<text x="20" y="{y}">{mode} vs {item["comparator"]}  {value}</text>'+bar)
-    differences.append('<path d="M590 45 V315" stroke="#456"/>')
-    bundle.writestr("differences.svg", svg("Paired accuracy difference (first minus second, pp)", differences))
+    if not job.settings.get("rq2"):
+        differences.append('<path d="M590 45 V315" stroke="#456"/>')
+        bundle.writestr("differences.svg", svg("Paired accuracy difference (first minus second, pp)", differences))
+    if job.settings.get("rq2"):
+        bars = []
+        for index, item in enumerate(job.summary[:2]):
+            y = 80 + 103 * index
+            value = item["accuracy"]
+            label = "undefined" if value is None else f"{value:.2%}"
+            bars.append(f'<text x="28" y="{y}">{item["representation"]}   {label}</text>')
+            if value is not None:
+                bars.append(f'<rect x="28" y="{y+12}" width="{value*740}" height="36" fill="#157a70"/>')
+        bundle.writestr("rq2_performance.svg", svg("Accuracy on matched recordings", bars))
+        return
     for chunk in job.chunks:
         data = list(csv.DictReader(io.StringIO(zlib.decompress(chunk).decode()), fieldnames=FRAME_FIELDS))
         key = data[0]["video_id"]+"-"+data[0]["configuration"]
@@ -166,16 +269,17 @@ def plots(job, bundle: zipfile.ZipFile) -> None:
 
 
 def archive(job, name: str) -> bytes:
-    if name == "experiment_config.json":
+    rq2 = job.settings.get("rq2", False)
+    if name in ("experiment_config.json", "rq2_experiment_config.json"):
         return json.dumps(job.settings, indent=2, allow_nan=False).encode()
     if name.endswith(".csv"):
-        if name == "comparison_frame_metrics.csv":
+        if name in ("comparison_frame_metrics.csv", "rq2_frame_metrics.csv"):
             data = io.BytesIO()
             data.write(csv_bytes(FRAME_FIELDS, []))
             for chunk in job.chunks:
                 data.write(zlib.decompress(chunk))
             return data.getvalue()
-        rows = job.predictions if name == "comparison_results.csv" else job.summary
+        rows = job.predictions if name.endswith("_results.csv") else job.summary
         columns = list(dict.fromkeys(k for row in rows for k in row))
         if name == "comparison_results.csv":
             for field in (
@@ -191,9 +295,9 @@ def archive(job, name: str) -> bytes:
         ))
     output = io.BytesIO()
     with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as bundle:
-        if name == "plots.zip":
+        if name == "plots.zip" or rq2:
             plots(job, bundle)
-        else:
+        if name != "plots.zip":
             for key in job.exports:
                 if key.endswith((".csv", ".json")):
                     bundle.writestr(key, archive(job, key))

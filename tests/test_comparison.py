@@ -1,4 +1,4 @@
-"""Synthetic inputs for software verification only."""
+﻿"""Synthetic inputs for software verification only."""
 
 import csv
 import io
@@ -330,8 +330,8 @@ def test_existing_detector_workspace(app, monkeypatch):
 
     client = researcher(app)
     default = client.get(BASE).data
-    assert b"Generate silhouettes" in default and b"Epochs" not in default
-    assert b"Experiment settings" in client.get(BASE + "/advanced").data
+    assert b"RGB vs. Silhouette Comparison" in default and b"Epochs" not in default
+    assert client.get(BASE + "/advanced").status_code == 302
 
     class Segmenter:
         mode = "tasks"

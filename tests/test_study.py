@@ -1,4 +1,4 @@
-"""Synthetic differential, privacy and accounting checks for study mode."""
+﻿"""Synthetic differential, privacy and accounting checks for study mode."""
 
 import csv
 import io
@@ -146,8 +146,8 @@ def test_study_workflow(app, monkeypatch) -> None:
     client = researcher(app)
     assert app.test_client().get(BASE+"?study=1").status_code == 403
     page = client.get(BASE+"?study=1")
-    assert b'data-mode="study"' in page.data
-    assert all(('value="'+mode+'"').encode() in page.data for mode in MODES)
+    assert b'data-mode="rq2"' in page.data
+    assert b"mask-v1" not in page.data and b"baseline-v1" not in page.data
     clips = [dict(filename="a.mp4", ground_truth="fall", participant_id="P1", onset_ms="100"),
              dict(filename="b.mp4", ground_truth="non-fall", participant_id="P2")]
     body = dict(consent=True, role="development", mode="study", modes=list(MODES), clips=clips)
@@ -214,6 +214,8 @@ def test_independent_representation_inputs(monkeypatch) -> None:
             self.images.append((timestamp, image.copy()))
             mask = np.zeros(image.shape[:2], np.float32)
             mask[5:95, 50:66] = 1
+            if self is models[-3]:
+                return PoseResult(landmarks={11: Landmark(.4, .4)}, segmentation_mask=mask)
             return PoseResult(segmentation_mask=mask)
 
         def close(self) -> None:
@@ -231,6 +233,10 @@ def test_independent_representation_inputs(monkeypatch) -> None:
         assert len(trial.frames["native"]) == 3
         assert trial.frames["native"][0]["change"] is None
         assert not trial.errors
+        assert trial.frames["rgb-pose"][0]["pose_available"]
+        assert not any(f["pose_available"] for f in trial.frames["silhouette-pose"])
+        assert trial.rules["rgb-pose"] is not trial.rules["silhouette-pose"]
+        assert trial.rules["rgb-pose"].cfg is trial.rules["silhouette-pose"].cfg
     assert len(models) == 6
     for index, model in enumerate(models):
         assert [t for t, image in model.images] == [0, .07, .19]
@@ -352,3 +358,80 @@ def test_timing_uses_post_onset_alert() -> None:
     assert output["early_alert"] and output["delay_ms"] == 140
     assert output["first_alert_ms"] == 25 and output["alerts"] == 2
     assert output["review_intent"]
+
+
+def test_rq2_workflow(app, monkeypatch) -> None:
+    import kneeguard.study as study
+    from kneeguard.config import load_config
+
+    cfg = load_config(ROOT)
+    if not Path(cfg["pose"]["model_path"]).exists():
+        pytest.skip("Download the local pose asset for this check")
+    original = study.Clip.__init__
+
+    def local_config(self, modes, settings, cfg) -> None:
+        original(self, modes, settings, load_config(ROOT))
+
+    monkeypatch.setattr(study.Clip, "__init__", local_config)
+    client = researcher(app)
+    clips = [dict(filename="a.mp4", ground_truth="fall"), dict(filename="b.mp4", ground_truth="non-fall")]
+    payload = dict(mode="rq2", consent=True, clips=clips)
+    assert client.post(BASE+"/new", json=dict(payload, modes=["native"])).status_code == 400
+    first = client.post(BASE+"/new", json=payload)
+    assert first.status_code == 200, first.data
+    path = BASE+"/"+first.json["id"]
+    for index, sample in enumerate((clip(), b"invalid")):
+        assert client.post(path+"/clip/"+str(index), data=sample).status_code == 202
+        data = wait(client)
+    assert data["rq2"]
+    assert len(data["predictions"]) == 2
+    assert data["predictions"][0]["rgb_classification"] == "FN"
+    assert data["predictions"][0]["silhouette_classification"] == "FN"
+    assert data["summary"][-1]["paired"] == 1
+    assert data["summary"][0]["FN"] == data["summary"][1]["FN"] == 1
+    assert data["summary"][0]["technical_failure_rate"] == .5
+    assert not data["predictions"][1]["paired"]
+    assert data["summary"][-1]["relative_drop_percent"] is None
+    assert data["summary"][-1]["excluded_fraction"] == .5
+    archive = client.get(path+"/download/rq2_comparison.zip")
+    with zipfile.ZipFile(io.BytesIO(archive.data)) as bundle:
+        config = json.loads(bundle.read("rq2_experiment_config.json"))
+        assert list(config["thresholds"]) == ["pose-v2"]
+        assert len(list(csv.DictReader(io.StringIO(bundle.read("rq2_comparison_results.csv").decode())))) == 2
+        assert len(list(csv.DictReader(io.StringIO(bundle.read("rq2_frame_metrics.csv").decode())))) == 8
+        assert "rq2_performance.svg" in bundle.namelist()
+        assert len([n for n in bundle.namelist() if "confusion" in n]) == 2
+
+
+
+@pytest.mark.parametrize("rgb,silhouette,pp,loss", [
+    (8, 7, 10, 12.5), (5, 6, -10, -20), (0, 5, -50, None), (10, 9, 10, 10),
+])
+def test_rq2_drop_denominators(rgb, silhouette, pp, loss) -> None:
+    from kneeguard.study_report import rq2_report
+
+    predictions = []
+    modes = ["rgb-pose", "silhouette-pose"]
+    for i in range(10):
+        for mode, count in zip(modes, (rgb, silhouette)):
+            row = dict(video_id=str(i), participant_id=str(i), recording_id="", activity="",
+                       frames=1, duration_ms=1000, onset_ms=None, error="", ground_truth="fall")
+            frame = dict(confirmed_now=i < count, timestamp_ms=300, score=.8, valid=True,
+                         pose_available=True, mask_available=True, reason="", segmentation_ms=1,
+                         pose_ms=2, feature_ms=3, decision_ms=4)
+            predictions.append(prediction(row, mode, [frame], ""))
+    summaries, pairs = rq2_report(predictions, modes)
+    paired = summaries[-1]
+    assert paired["absolute_drop_pp"] == pp
+    if rgb == 8:
+        assert paired["relative_ci_high_percent"] is not None
+    if not rgb:
+        assert paired["relative_ci_high_percent"] is None
+    duplicated = [dict(item, participant_id="same") for item in predictions]
+    clustered = rq2_report(duplicated, modes)[0][-1]
+    assert clustered["groups"] == 1
+    assert clustered["relative_ci_high_percent"] is None
+    assert paired["relative_drop_percent"] == loss
+    assert paired["observed_below_10"] == (None if loss is None else loss < 10)
+    assert sum(row["disagreement"] for row in pairs) == abs(rgb-silhouette)
+    assert summaries[0]["FN"] == 10-rgb and summaries[1]["FN"] == 10-silhouette

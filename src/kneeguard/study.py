@@ -1,4 +1,4 @@
-"""Streaming, memory-only detector comparison. Every clip owns its trackers."""
+﻿"""Streaming, memory-only detector comparison. Every clip owns its trackers."""
 
 import hashlib
 import time
@@ -84,7 +84,7 @@ class Clip:
                 continue
             try:
                 if kind+"-baseline" in modes:
-                    pipe = FallDetectionPipeline(self.cfg)
+                    pipe = FallDetectionPipeline(self.cfg, legacy=True)
                     stack.callback(pipe.close)
                     self.baselines[kind] = pipe
                     model = pipe.pose
@@ -243,13 +243,18 @@ class Study(Experiment):
 
     def __init__(self, owner, rows, options, cfg, expiry):
         super().__init__(owner, rows, None, cfg, expiry)
+        if options and options.get("rq2"):
+            self.exports = (
+                "rq2_comparison_results.csv", "rq2_comparison_summary.csv",
+                "rq2_frame_metrics.csv", "rq2_experiment_config.json", "rq2_comparison.zip", "plots.zip",
+            )
         self.chunks = []
         self.used = 0
         self.message = "Ready for automated detector comparison"
 
     def snapshot(self) -> dict:
         with self.lock:
-            return dict(super().snapshot(), study=True, modes=self.settings["modes"],
+            return dict(super().snapshot(), study=True, rq2=self.settings.get("rq2", False), modes=self.settings["modes"],
                         role=self.settings["role"], exports=self.exports)
 
     def release(self) -> None:
@@ -300,7 +305,16 @@ class Study(Experiment):
             self.advance()
             self.message = f"Processed {self.done} of {self.total} clips"
             if self.done == self.total:
-                self.summary = report(self.predictions, self.settings["modes"])
+                if self.settings.get("rq2"):
+                    from .study_report import rq2_report
+
+                    self.summary, self.predictions = rq2_report(self.predictions, self.settings["modes"])
+                    contrast = self.summary[-1]
+                    contrast["dataset_role"] = self.settings["role"]
+                    if self.settings["role"] != "evaluation":
+                        contrast["evidence"] = "Inconclusive evidence for held-out performance. Descriptive results only."
+                else:
+                    self.summary = report(self.predictions, self.settings["modes"])
                 self.settings["clips"] = self.rows
                 self.settings["attempt_summary"] = self.summary
                 if self.settings["role"] == "development":

@@ -1,4 +1,4 @@
-# Evaluation protocol
+﻿# Evaluation protocol
 
 ## RQ1: Detection reliability in a simulated HDB environment
 
@@ -15,11 +15,11 @@ Include:
 
 Primary metrics: event-level sensitivity, false alarms per hour, false-alarm rate, precision, specificity, F1, and time-to-alert. A per-frame accuracy score is misleading because most frames are non-falls.
 
-## RQ2: Silhouette versus RGB
+## RQ2: Does silhouette-only input cause significant accuracy loss vs. full RGB?
 
-Use the same participants, split, clips, preprocessing resolution, model architecture, random seeds, epoch budget, and threshold-selection procedure. Select operating thresholds on validation data only. Lock them before test evaluation.
+Hypothesis: <10% drop in accuracy.
 
-Report the absolute difference and uncertainty, not simply whether the drop is below 10% in one run. Repeat training across seeds.
+Use the [paired protocol](../README.md#rgb-vs-silhouette-comparison-rq2). Compare two independent MediaPipe trackers using identical pose-v2 settings on matched frames. Lock one shared profile using development participants or recording groups. Report relative accuracy loss as the primary measure, percentage-point difference, paired uncertainty and exclusions. A single observed loss below 10% cannot establish the hypothesis.
 
 ## RQ3: Edge latency
 

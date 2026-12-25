@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import time
 from typing import Optional
@@ -13,18 +13,29 @@ from .geometry import (
     central_landmarks,
     torso_angle_from_vertical_deg,
 )
-from .models import FallObservation, Landmark, PoseResult, ProcessedFrame
+from .models import DetectorState, FallDecision, FallObservation, Landmark, PoseResult, ProcessedFrame
 from .person import OptionalYoloPersonDetector
 from .pose import MediaPipePoseEstimator
 from .privacy import render_privacy_frame
 from .state_machine import FallStateMachine, LogicConfig
+from .temporal import DEFAULTS, Temporal, pose_features
+
+
+POSE_STATES = {
+    "normal": DetectorState.SAFE,
+    "possible_fall": DetectorState.FALLING,
+    "confirmed_fall": DetectorState.CONFIRMED,
+    "recovery": DetectorState.RECOVERY,
+    "tracking_unavailable": DetectorState.NO_POSE,
+}
 
 
 class FallDetectionPipeline:
-    def __init__(self, config: dict):
+    def __init__(self, config: dict, *, legacy: bool = False):
         self.config = config
         self.person = OptionalYoloPersonDetector(config["person_detector"])
-        self.logic = FallStateMachine(LogicConfig.from_dict(config["fall_logic"]))
+        self.parameters = config.get("pose_v2", DEFAULTS)
+        self.logic = FallStateMachine(LogicConfig.from_dict(config["fall_logic"])) if legacy else Temporal(self.parameters)
         self.pose = MediaPipePoseEstimator(config["pose"])
         self.last_hip_y: Optional[float] = None
         self.last_timestamp: Optional[float] = None
@@ -122,7 +133,28 @@ class FallDetectionPipeline:
 
         pose_result = self._crop_and_map_pose(frame, self.last_yolo_box, self.pose, timestamp)
         observation, body_box, central, has_velocity = self.observe_pose(pose_result, frame.shape, now)
-        decision = self.logic.update(observation)
+        if isinstance(self.logic, Temporal):
+            height, width = frame.shape[:2]
+            features = pose_features(pose_result, width, height, self.parameters)
+            outcome = self.logic.update(now, features)
+            state = POSE_STATES[outcome["state"]]
+            decision = FallDecision(
+                state=state,
+                score=outcome["score"] or 0.0,
+                confirmed_now=outcome["confirmed_now"],
+                reason=outcome["reason"] or outcome["state"].replace("_", " "),
+                components=outcome,
+            )
+            observation.pose_found = features["valid"]
+            observation.confidence = features["confidence"]
+            observation.torso_angle_deg = outcome.get("angle", 0.0)
+            observation.aspect_ratio = outcome.get("aspect", 0.0)
+            observation.hip_y_norm = outcome.get("hip", 0.0) / height
+            observation.downward_velocity = outcome.get("hip_velocity", 0.0)
+            central = features["valid"] or None
+            has_velocity = "hip_velocity" in outcome
+        else:
+            decision = self.logic.update(observation)
         inference_ms = (time.perf_counter() - started) * 1000.0
 
         privacy_frame = render_privacy_frame(

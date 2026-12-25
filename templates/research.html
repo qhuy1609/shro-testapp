@@ -1,11 +1,11 @@
-{% extends "base.html" %}
+﻿{% extends "base.html" %}
 {% block title %}Research testing · kneeGUARD{% endblock %}
 {% block content %}
 <link rel="stylesheet" href="{{ url_for('static', filename='research.css') }}">
 <div id="lab" data-token="{{ session.csrf }}" data-limit="{{ limit }}" data-max="{{ max_clips }}" data-api="{{ url_for('begin') }}">
-  <h1>Research testing</h1>
+  <h1>Fall Detection Accuracy Testing</h1>
+  <p>Use the same batch for environmental robustness. Enter lighting, camera angle, distance and condition for each recording.</p>
   <nav class="controls">
-    <a href="{{ url_for('comparison', study=1) }}">Versioned detector comparison</a>
     <a href="{{ url_for('comparison') }}">RGB vs. Silhouette Comparison</a>
     <a href="{{ url_for('static', filename='manifest.csv') }}" download>CSV template</a>
   </nav>

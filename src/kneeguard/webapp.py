@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import logging
 import os
@@ -101,7 +101,7 @@ def create_app(root: Path) -> Flask:
             device_settings={
                 "pose": {key: value for key, value in cfg["pose"].items() if key != "model_path"},
                 "processing": cfg["processing"],
-                "logic": cfg["fall_logic"],
+                "logic": cfg["pose_v2"],
                 "model": url_for("device_asset", name="pose.task"),
                 "runtime": url_for("device_asset", name="vision_bundle.mjs"),
             },

@@ -1,64 +1,24 @@
-{% extends "base.html" %}
-{% set testing = not advanced and request.args.get('study') == '1' %}
-{% block title %}RGB vs. Silhouette Comparison · kneeGUARD{% endblock %}
+﻿{% extends "base.html" %}
+{% block title %}RGB vs. Silhouette Comparison{% endblock %}
 {% block content %}
 <link rel="stylesheet" href="{{ url_for('static', filename='research.css') }}" />
 <div
   id="lab"
-  data-mode="{{ 'advanced' if advanced else ('study' if testing else 'detector') }}"
+  data-mode="rq2"
   data-token="{{ session.csrf }}"
   data-limit="{{ limit }}"
   data-api="{{ url_for('comparison') }}"
 >
   <nav class="controls">
-    <a href="{{ url_for('research') }}">Research testing</a>
-    {% if testing %}<a href="{{ url_for('comparison') }}">Legacy baseline pair</a>
-    {% else %}<a href="{{ url_for('comparison', study=1) }}">Versioned detector comparison</a>{% endif %}
-    {% if advanced %}
-    <a href="{{ url_for('comparison') }}">Existing detector comparison</a>
-    {% else %}
-    <a href="{{ url_for('advanced_training') }}">Advanced Model Training</a>
-    {% endif %}
+    <a href="{{ url_for('research') }}">Fall Detection Accuracy Testing</a>
   </nav>
-  {% if advanced %}
-  <h1>Advanced Model Training</h1>
-  <p>
-    RQ2 · Compare two separately trained Tiny3D classifiers. Live monitoring uses a different
-    pose-based detector.
-  </p>
-  {% elif testing %}
-  <h1>Detector comparison</h1>
-  <p>Choose detectors, verify labels and run every selected mode on the same timeline.
-    MediaPipe generates the masks. Native detection uses only those masks and timestamps.</p>
-  {% else %}
   <h1>RGB vs. Silhouette Comparison</h1>
-  <h2>Input representation comparison with the existing fall detector</h2>
-  <p>Upload videos &rarr; Generate silhouettes &rarr; Run comparison &rarr; Export results</p>
-  <p>Each clip runs through two fresh copies of the same fall detector at identical timestamps.
-    The silhouette pass estimates pose directly from black-and-white frames.</p>
-  {% endif %}
-  <p class="warning">
-    {% if advanced %}
-    Original RGB clips go to this Flask computer. Sampled images and binary clips stay in process
-    memory until evaluation, deletion, logout or session expiry. Use only approved footage and coded
-    IDs.
-    {% elif testing %}Use approved clips with coded IDs. Each original goes to this Flask computer once.
-    Video and masks are released after each clip. Save the measurements before logging out.
-    {% else %}Use approved footage with coded filenames. Original clips go to this Flask computer.
-    Videos and masks stay in memory until processed, deleted, signed out or expired. Download results before signing out.{% endif %}
-  </p>
+  <p>Full RGB and Silhouette-only use independent MediaPipe trackers and identical pose-v2 settings.
+     RGB is temporarily required to generate each binary silhouette on this Flask computer.
+     Use approved recordings with coded filenames. Download measurements before signing out.</p>
   <form id="study">
     <fieldset id="setup" class="panel">
-      <legend>{{ "Paired dataset" if advanced else "Upload labelled testing videos" }}</legend>
-      {% if testing %}
-      <p>Start with the four selected modes for a paired baseline and representation comparison.</p>
-      <div class="fields" id="detectors">
-        <label><input type="checkbox" value="rgb-baseline" checked /> RGB baseline v1</label>
-        <label><input type="checkbox" value="rgb-pose" checked /> RGB Pose Detection v2</label>
-        <label><input type="checkbox" value="silhouette-pose" checked /> Silhouette Pose Detection v2</label>
-        <label><input type="checkbox" value="native" checked /> Native Silhouette Detection v1</label>
-        <label><input type="checkbox" value="silhouette-baseline" /> Silhouette baseline v1</label>
-      </div>
+      <legend>Paired recordings</legend>
       <div class="fields">
         <label>Dataset role
           <select id="role">
@@ -76,97 +36,31 @@
         <summary>Development thresholds and weights</summary>
         <p>These starting values are engineering hypotheses. Each ramp has a lower and upper bound.</p>
         <div class="fields">
-          {% for name in ['pose-v2','mask-v1'] %}
-          <label>{{ name }} settings (JSON)
-            <textarea id="{{ name }}" rows="14" spellcheck="false">{{ defaults|tojson(indent=2) }}</textarea>
+          <label>Shared pose-v2 settings
+            <textarea id="pose-v2" rows="14" spellcheck="false">{{ defaults|tojson(indent=2) }}</textarea>
           </label>
-          {% endfor %}
         </div>
       </details>
       <label class="consent" id="attestation" hidden><input type="checkbox" id="unseen" />
         I verified that this footage and its groups are new to evaluation and independent of development.</label>
-      {% endif %}
       <label id="drop"
         >Drop labelled RGB clips or choose files
         <input id="videos" type="file" accept=".mp4,.avi,.mov,.webm" multiple />
-        {% if advanced %}<small>6–100 clips · {{ limit // 1048576 }} MiB each · both labels in each split</small>{% else %}
-        <small>1&ndash;100 clips &middot; {{ limit // 1048576 }} MiB each {% if testing %}&middot; up to 5,400 frames each{% else %}&middot; 512 MiB total including masks{% endif %}</small>{% endif %}
+        <small>1&ndash;100 clips &middot; {{ limit // 1048576 }} MiB each &middot; up to 5,400 frames each</small>
       </label>
       <div class="controls">
         <button type="button" id="reuse" class="secondary">Match testing labels</button>
-        <a href="{{ url_for('static',filename='comparison_manifest.csv' if advanced else ('study_manifest.csv' if testing else 'manifest.csv')) }}" download>CSV template</a>
-        <label>Import labels{% if advanced %} and groups{% endif %}<input type="file" id="manifest" accept=".csv" /></label>
+        <a href="{{ url_for('static',filename='study_manifest.csv') }}" download>CSV template</a>
+        <label>Import labels and groups<input type="file" id="manifest" accept=".csv" /></label>
         <button type="button" id="reset" class="secondary">Clear selection</button>
       </div>
       <p id="selection">Select clips to verify their annotations.</p>
-      {% if advanced %}<details>
-        <summary>Filename format and split rules</summary>
-        <p>
-          Use source__participant__recording__fall__activity__lighting__angle__distance__condition.mp4
-          or import a manifest by filename. Use non-fall for negatives. Supply participant or original
-          recording ID. Keep IDs consistent across sources. For fixed partitions enter train,
-          validation or test for all clips. Otherwise the split seed targets 60/20/20 by connected
-          group.
-        </p>
-      </details>{% else %}
-      {% if testing %}<p>Use dataset__participant__recording__fall__activity__lighting__angle__distance__condition.mp4.
-        Use non-fall for negatives. Enter optional onset and end in milliseconds from the first frame.</p>{% endif %}
+      <p>Use dataset__participant__recording__fall__activity__lighting__angle__distance__condition.mp4.
+        Use non-fall for negatives. Enter optional onset and end in milliseconds from the first frame.</p>
       <p>Choose fall or non-fall per file, match an earlier testing batch, or import a CSV with filename and ground_truth columns.</p>
-      {% endif %}
       <div class="scroll" id="labels"></div>
-      {% if advanced %}<h2>Experiment settings</h2>
-      <div class="fields" id="options">
-        <label>Training seeds, first is primary<input name="seeds" required value="315" /></label>
-        <label>Split seed<input name="split_seed" type="number" min="0" value="315" required /></label>
-        <label
-          >Epochs per model<input name="epochs" type="number" min="1" max="100" value="20" required
-        /></label>
-        <label
-          >Batch size<input name="batch" type="number" min="1" max="8" value="4" required
-        /></label>
-        <label
-          >Frames per input<input name="frames" type="number" min="4" max="32" value="24" required
-        /></label>
-        <label
-          >Spatial size<select name="size">
-            {% for size in [32,64,96,112] %}
-            <option value="{{ size }}"{% if size == 112 %} selected{% endif %}>{{ size }} x {{ size }}</option>
-            {% endfor %}
-          </select></label
-        >
-        <label
-          >Learning rate<input
-            name="lr"
-            type="number"
-            min="0.00000001"
-            max="0.01"
-            step="any"
-            value="0.0002"
-            required
-        /></label>
-        <label
-          >Compute<select name="device">
-            <option value="auto">Auto · CUDA / MPS / CPU</option>
-            <option value="cpu">CPU</option>
-            <option value="cuda">CUDA</option>
-            <option value="mps">Apple MPS</option>
-          </select></label
-        >
-      </div>
-      <p>
-        Both models receive three channels, identical timestamps, AdamW, no augmentation and a fixed
-        epoch budget. Validation loss selects the checkpoint and validation balanced accuracy selects
-        the threshold. Settings lock when generation begins.
-      </p>
-      <label class="consent"
-        ><input required type="checkbox" id="consent" /> I have approval for RGB processing. I verified
-        labels, participants and recording groups, including overlapping or recoded footage.</label
-      >
-      <button id="generate">Generate silhouette pairs</button>
-      {% else %}
       <label class="consent"><input required type="checkbox" id="consent" /> I have approval to process these videos and have checked the labels.</label>
-      <button>{{ "Run selected detectors" if testing else "Generate silhouettes" }}</button>
-      {% endif %}
+      <button>Run paired comparison</button>
     </fieldset>
   </form>
   <p role="alert" class="warning" id="notice"></p>
@@ -178,101 +72,24 @@
       <div class="controls">
         <button id="resume" hidden>Resume</button>
         <button id="cancel" class="secondary" hidden>Cancel</button>
-        <button id="delete" class="secondary">{{ "Delete experiment" if advanced else "Delete comparison" }}</button>
+        <button id="delete" class="secondary">Delete comparison</button>
       </div>
-      {% if not advanced %}
-      <button id="compare" hidden>Run comparison</button>
     </div>
-    <div class="panel">
-      <h2>{{ "Clip processing" if testing else "Silhouette generation" }}</h2>
-      <div id="prepared"></div>
-      <p>Missing masks become black frames. A completed run with no tracked poses stays in the results. A clip counts as a fall if the detector confirms at least one alert.</p>
-    </div>
+    <div class="panel"><h2>Processing status</h2><div id="prepared"></div></div>
     <div id="outcome" class="panel" hidden>
-      {% if testing %}
       <h2 id="roleTitle"></h2>
-      <p>Review uncertain alerts alongside the activity labels. The score measures evidence and has no probability interpretation.</p>
-      <p>Each cell shows the classification, first alert in milliseconds and usable tracking percentage.
-        A dash indicates an unavailable measurement.</p>
-      <div id="side"></div>
-      <h2>Confusion matrices and availability</h2>
-      <p>Completed clips include tracking losses. Technical failures count toward the processing failure rate.</p>
-      <div id="overallStudy"></div>
-      <h2>Paired differences</h2>
-      <p>Accuracy differences use reference minus comparator on shared completed clips. Positive values favour the reference.</p>
-      <div id="differences"></div>
-      <details><summary>Activity breakdown</summary><div id="activitiesStudy"></div></details>
-      <details><summary>Tracking, errors and alert timing</summary><div id="trialsStudy"></div></details>
-      <p id="keepConfig"></p>
-      {% else %}
-      <h2>Paired results</h2>
-      <p id="gap"></p>
+      <p id="finding"></p>
+      <p id="inference"></p>
+      <p id="interval"></p>
+      <div id="performance"></div>
+      <h2>Paired recordings</h2>
+      <p>A completed fall clip with no confirmed alert counts as a false negative, including complete tracking loss.</p>
       <div id="pairs"></div>
-      <h2>Confusion matrices</h2>
-      <div class="fields"><div><h3>RGB</h3><div id="rgb"></div></div>
-        <div><h3>Silhouette</h3><div id="silhouette"></div></div></div>
-      <h2>Classification and pose tracking</h2>
-      <p>Metrics use completed pairs only. Pose success counts frames with a pose across those clips.
-        Undefined rates appear as -. Failure counts include all selected videos.</p>
-      <div id="scores"></div>
-      {% endif %}
-      <h2>Export results</h2>
+      <h2>Downloads</h2>
+      <p id="keepConfig"></p>
       <div id="exports" class="controls"></div>
     </div>
   </section>
-  {% else %}
-      <p>
-        Checkpoints include the best validation weights and the latest optimizer state. Reload this
-        page in the same session to resume. Download results before logging out.
-      </p>
-      <div id="checkpoint" class="controls"></div>
-    </div>
-    <div class="panel">
-      <h2>Partition and mask review</h2>
-      <p id="groups"></p>
-      <p class="warning" id="quality"></p>
-      <div id="partitions"></div>
-      <div id="review"></div>
-      <div id="approval" hidden>
-        <label class="consent"
-          ><input type="checkbox" id="verified" /> I reviewed the shared partitions and mask failures.
-          Include every paired clip.</label
-        >
-        <button id="train">Train both models and evaluate</button>
-      </div>
-    </div>
-    <section id="curves" class="panel" hidden>
-      <h2>Learning curves</h2>
-      <div id="plots"></div>
-      <div id="history"></div>
-    </section>
-    <section id="results" hidden>
-      <div class="panel">
-        <h2>Held-out comparison</h2>
-        <div id="exports" class="controls"></div>
-        <label>Training seed<select id="seed"></select></label>
-        <p id="target"></p>
-        <p id="uncertainty"></p>
-        <div class="fields" id="matrices"></div>
-        <div id="overall"></div>
-        <p>
-          Positive losses indicate lower silhouette performance. Rate differences are percentage
-          points. Relative loss uses RGB as the denominator. Inference latency is measured per clip in
-          milliseconds. A dash marks an undefined value.
-        </p>
-      </div>
-      <div class="panel">
-        <h2>Performance by activity</h2>
-        <div id="activities"></div>
-      </div>
-      <div class="panel">
-        <h2>Paired test predictions</h2>
-        <label class="consent"><input type="checkbox" id="only" /> Only disagreements</label>
-        <div id="predictions"></div>
-      </div>
-    </section>
-  </section>
-{% endif %}
 </div>
 <script type="module" src="{{ url_for('static',filename='comparison.js') }}"></script>
 {% endblock %}

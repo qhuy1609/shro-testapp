@@ -1,4 +1,4 @@
-// Research-only pose-v2. Settings are supplied by the Python experiment.
+﻿// Keep live pose-v2 geometry and timing aligned with the Python reference.
 function median(values) {
   values.sort((a, b) => a - b);
   const mid = Math.floor(values.length / 2);
