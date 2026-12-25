@@ -322,7 +322,10 @@ def install_comparison(app, cfg, protected, sessions, current_batch):
         from .temporal import DEFAULTS
 
         return render_template(
-            "comparison.html", defaults=cfg.get("pose_v2", DEFAULTS), limit=app.config["MAX_CONTENT_LENGTH"]
+            "comparison.html", defaults=cfg.get("pose_v2", DEFAULTS), limit=app.config["MAX_CONTENT_LENGTH"],
+            runtime=url_for("device_asset", name="vision_bundle.mjs"),
+            model=url_for("device_asset", name="pose.task"),
+            decoder=url_for("device_asset", name="mediabunny.min.mjs"),
         )
 
     @app.get("/research/comparison/advanced")
@@ -415,6 +418,11 @@ def install_comparison(app, cfg, protected, sessions, current_batch):
             job = owned(key)
             if job.busy or job.phase != "upload" or index != job.done:
                 abort(409)
+            local = job.settings.get("rq2", False) and "device" in job.settings
+            if local and not request.is_json:
+                abort(415)
+            if local and request.content_length and request.content_length > 16 * 1024**2:
+                abort(413)
             if (
                 not request.content_length
                 or request.content_length > app.config["MAX_CONTENT_LENGTH"]
@@ -434,7 +442,7 @@ def install_comparison(app, cfg, protected, sessions, current_batch):
             stream.seek(0)
             with lock:
                 job.check()
-                job.start(job.convert, stream, job.rows[index], cfg)
+                job.start(job.collect if local else job.convert, stream, job.rows[index], cfg)
                 stream = None  # ownership transferred to the conversion thread
         except Cancelled:
             return jsonify(cancelled=True)
@@ -498,9 +506,12 @@ def install_comparison(app, cfg, protected, sessions, current_batch):
             job = owned(key)
             with job.lock:
                 if job.options is None:
-                    if job.phase != "complete" or name not in job.exports:
+                    # Keep the original archive keys for existing API clients.
+                    aliases = {key.removeprefix("rq2_"): key for key in job.exports}
+                    archive_name = aliases.get(name, name)
+                    if job.phase != "complete" or archive_name not in job.exports:
                         abort(404)
-                    data = job.archive(name)
+                    data = job.archive(archive_name)
                 elif name.endswith(".pt") and name[:-3] in job.checkpoints:
                     data = job.checkpoints[name[:-3]]
                 elif name in (*FILES, CONFIG, ARCHIVE) and job.phase == "complete":

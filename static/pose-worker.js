@@ -1,22 +1,11 @@
 ﻿import {PoseTemporal, poseFeatures} from './temporal.mjs';
+import {createTracker, binaryImage} from './pose-runtime.mjs';
 
 let model, detector, threshold, rules;
 
 async function load(config) {
-  const runtime = new URL(config.runtime, self.location.href);
-  const {FilesetResolver, PoseLandmarker} = await import(runtime.href);
-  const files = await FilesetResolver.forVisionTasks(new URL('wasm', runtime).href, true);
-  const pose = config.pose;
-  model = await PoseLandmarker.createFromOptions(files, {
-    baseOptions: {modelAssetPath: new URL(config.model, runtime).href},
-    runningMode: 'VIDEO',
-    numPoses: 1,
-    minPoseDetectionConfidence: pose.min_detection_confidence,
-    minPosePresenceConfidence: pose.min_presence_confidence,
-    minTrackingConfidence: pose.min_tracking_confidence,
-    outputSegmentationMasks: true,
-  });
-  threshold = pose.segmentation_threshold;
+  model = await createTracker(config);
+  threshold = config.pose.segmentation_threshold;
   rules = config.logic;
   detector = new PoseTemporal(rules);
   self.postMessage({ready: true});
@@ -42,14 +31,7 @@ function processFrame(frame, time) {
       message: result.state === 'confirmed_fall' ? 'Fall confirmed' :
         result.reason || result.state.replaceAll('_', ' '),
     };
-    const image = new ImageData(width, height);
-    const rgba = new Uint32Array(image.data.buffer);
-    rgba.fill(0xff000000);
-    if (pixels) {
-      for (let i = 0; i < pixels.length; i++) {
-        if (pixels[i] >= threshold) rgba[i] = 0xffffffff;
-      }
-    }
+    const image = binaryImage(width, height, pixels, threshold);
     self.postMessage({image, status, latency_ms: performance.now() - started}, [image.data.buffer]);
   });
 }

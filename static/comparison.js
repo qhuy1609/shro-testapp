@@ -1,4 +1,5 @@
 ﻿import { parseCsv } from './parse-csv.js';
+import {deviceSettings, measureClip, showDevice} from './device-study.mjs';
 const el = (id) => document.getElementById(id);
 const lab = el('lab').dataset;
 const files = new Map();
@@ -218,12 +219,23 @@ el('manifest').onchange = run(async (event) => {
   );
 });
 
+const deviceBox = el('collectDevice');
+const locationHelp = el('locationHelp').textContent;
+function toggleDevice() {
+  el('deviceOptions').hidden = el('deviceOptions').disabled = !deviceBox.checked;
+  el('locationHelp').textContent = deviceBox.checked
+    ? 'This browser processes videos locally. Only annotations, metadata, hashes and numeric results go to Flask.'
+    : locationHelp;
+}
+deviceBox.onchange = toggleDevice;
+toggleDevice();
+
 function links(id, names) {
   el(id).replaceChildren();
   for (const name of names) {
-    const link = node('a', name);
-    link.href = lab.api + '/' + current.id + '/download/' + name;
-    link.download = name;
+    const link = node('a', name.replace(/^rq2_/, ''));
+    link.href = lab.api + '/' + current.id + '/download/' + link.textContent;
+    link.download = link.textContent;
     el(id).append(link);
   }
 }
@@ -243,7 +255,7 @@ function links(id, names) {
     el('roleHelp').textContent = {
       exploratory: 'Use default thresholds for previously reviewed clips. Results are exploratory.',
       development: 'Use grouped development data. Import the previous development config to carry forward calibration attempts.',
-      evaluation: 'Import rq2_experiment_config.json. Locked settings apply automatically. Supply consistent participant or recording IDs.',
+      evaluation: 'Import the experiment config JSON. Locked settings apply automatically. Supply consistent participant or recording IDs.',
     }[role];
   };
   el('role').onchange = changeRole;
@@ -267,7 +279,7 @@ async function readConfig() {
 async function studySettings() {
   const role = el('role').value;
   const config = role === 'exploratory' ? null : await readConfig();
-  if (role === 'evaluation' && !config) throw Error('Import rq2_experiment_config.json.');
+  if (role === 'evaluation' && !config) throw Error('Import the experiment config JSON.');
   const thresholds = {};
   if (role === 'development') {
     thresholds['pose-v2'] = JSON.parse(el('pose-v2').value);
@@ -311,7 +323,8 @@ function drawStudy(data) {
     data.predictions.map(row => [row.filename, row.ground_truth, decision(row, 'rgb'),
       decision(row, 'silhouette'), row.processing_status, row.disagreement == null ? '—' : row.disagreement ? 'Yes' : 'No']));
   el('keepConfig').textContent = data.role === 'development'
-    ? 'Save rq2_experiment_config.json for the next development run or locked evaluation.' : '';
+    ? 'Save the experiment config JSON for the next development run or locked evaluation.' : '';
+  showDevice(data, el, node, table);
   links('exports', data.exports);
 }
 
@@ -347,6 +360,12 @@ function draw(data) {
 }
 
 let cancelled = false;
+let localTask;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && localTask) {
+    localTask.abort(Error('Measurement interrupted. Keep this tab visible and reselect remaining videos.'));
+  }
+});
 async function watch() {
   clearTimeout(polling);
   const data = await api('status');
@@ -357,7 +376,20 @@ async function watch() {
   } else if (uploading && data.phase === 'upload' && !cancelled && !data.error) {
     const file = files.get(data.rows[data.done].filename);
     if (!file) throw Error('Reselect the indexed RGB files.');
-    await api(data.id + '/clip/' + data.done, file);
+    let payload = file;
+    if (data.device) {
+      if (document.hidden) throw Error('Keep this tab visible and reselect remaining videos.');
+      localTask = new AbortController();
+      try {
+        payload = await measureClip(file, data, lab, message => {
+          el('status').textContent = message;
+        }, localTask.signal);
+      } finally {
+        localTask = null;
+      }
+      if (cancelled) return;
+    }
+    await api(data.id + '/clip/' + data.done, payload);
     files.delete(file.name);
     await watch();
   } else {
@@ -375,6 +407,9 @@ el('study').onsubmit = run(async (event) => {
   el('setup').disabled = true;
   try {
     const settings = await studySettings();
+    if (deviceBox.checked) {
+      settings.device = deviceSettings(el('deviceId').value, el('repetitions').valueAsNumber);
+    }
     await api('new', { mode: lab.mode, ...settings, clips: [...records.values()],
       consent: el('consent').checked });
     cancelled = false;
@@ -404,6 +439,7 @@ el('resume').onclick = run(async () => {
 });
 el('cancel').onclick = run(async () => {
   cancelled = true;
+  localTask?.abort(Error('Cancelled. Reselect remaining videos to resume.'));
   uploading = false;
   await api(current.id + '/cancel', {});
   await watch();
@@ -412,6 +448,8 @@ el('delete').onclick = run(async () => {
   if (!confirm('Cancel processing and remove all inputs and measurements from memory?'))
     return;
   clearTimeout(polling);
+  cancelled = true;
+  localTask?.abort();
   uploading = false;
   await api(current.id + '/delete', {});
   location.reload();

@@ -1,6 +1,7 @@
 ﻿"""Streaming, memory-only detector comparison. Every clip owns its trackers."""
 
 import hashlib
+import io
 import time
 from contextlib import ExitStack
 from statistics import fmean
@@ -249,39 +250,73 @@ class Study(Experiment):
                 "rq2_frame_metrics.csv", "rq2_experiment_config.json", "rq2_comparison.zip", "plots.zip",
             )
         self.chunks = []
+        self.measurements = []
+        if options and options.get("rq2") and "device" in options:
+            self.exports += ("device_performance.csv",)
         self.used = 0
         self.message = "Ready for automated detector comparison"
 
     def snapshot(self) -> dict:
         with self.lock:
+            extra = {}
+            if "device" in self.settings:
+                detection = self.settings["runtime"]["detection"]
+                extra["device"] = self.settings["device"]
+                if self.phase == "complete":
+                    extra["measurements"] = self.measurements
+                else:
+                    history = self.settings["development"] if self.settings["role"] == "evaluation" else {}
+                    extra["local"] = dict(
+                        pose={k: v for k, v in detection["pose"].items() if k != "model_path"},
+                        width=detection["processing"]["target_width"],
+                        rules=self.settings["thresholds"]["pose-v2"],
+                        excluded=history.get("hashes", []),
+                    )
             return dict(super().snapshot(), study=True, rq2=self.settings.get("rq2", False), modes=self.settings["modes"],
-                        role=self.settings["role"], exports=self.exports)
+                        role=self.settings["role"], exports=self.exports, **extra)
 
     def release(self) -> None:
         self.signer = None
         self.chunks.clear()
+        self.measurements.clear()
         self.settings.clear()
         super().release()
 
-    def convert(self, stream, row: dict, cfg: dict) -> None:
-        from .study_report import pack_frames
+    def collect(self, stream: io.BytesIO, row: dict, cfg: dict) -> None:
+        from .device_metrics import read_measurements
 
         with stream:
+            row = dict(row)
+            # Clip owns the numeric results. Only Clip.run opens server-side trackers.
+            clip = Clip(self.settings["modes"], self.settings, cfg)
+            runs = read_measurements(stream, row, clip, self)
+        self.record(row, clip, runs)
+
+    def convert(self, stream: io.BytesIO, row: dict, cfg: dict) -> None:
+        with stream:
             content = stream.getvalue()
-            row = dict(row, sha256=hashlib.sha256(content).hexdigest())
-            duplicate = row["sha256"] in self.settings["development"].get("hashes", [])
-            duplicate |= any(other.get("sha256") == row["sha256"] for other in self.rows[:self.done])
-            row["duplicate_bytes"] = duplicate
+            row = dict(row)
             clip = Clip(self.settings["modes"], self.settings, cfg)
             try:
-                if duplicate and self.settings["role"] == "evaluation":
-                    raise InvalidTrial("Duplicate clip or development overlap. Excluded before inference.")
+                self.identify(row, hashlib.sha256(content).hexdigest())
                 clip.run(content, row, self.check)
             except Cancelled:
                 raise
             except Exception as exc:
                 row["error"] = failure(exc)
             del content
+        self.record(row, clip, [])
+
+    def identify(self, row: dict, digest: str) -> None:
+        duplicate = digest in self.settings["development"].get("hashes", [])
+        duplicate |= any(other.get("sha256") == digest for other in self.rows[:self.done])
+        row.update(sha256=digest, duplicate_bytes=duplicate)
+        if duplicate and self.settings["role"] == "evaluation":
+            raise InvalidTrial("Duplicate clip or development overlap. Excluded before inference.")
+
+    def record(self, row: dict, clip: Clip, runs: list) -> None:
+        from .study_report import pack_frames
+
         results = []
         chunks = []
         size = 0
@@ -299,6 +334,7 @@ class Study(Experiment):
         with self.lock:
             self.check()
             self.rows[self.done] = row
+            self.measurements.extend(runs)
             self.predictions.extend(results)
             self.chunks.extend(chunks)
             self.used += size
@@ -309,6 +345,10 @@ class Study(Experiment):
                     from .study_report import rq2_report
 
                     self.summary, self.predictions = rq2_report(self.predictions, self.settings["modes"])
+                    if "device" in self.settings:
+                        from .device_metrics import include_metrics
+
+                        include_metrics(self.predictions, self.measurements, self.settings["device"])
                     contrast = self.summary[-1]
                     contrast["dataset_role"] = self.settings["role"]
                     if self.settings["role"] != "evaluation":

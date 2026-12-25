@@ -8,13 +8,16 @@
   data-token="{{ session.csrf }}"
   data-limit="{{ limit }}"
   data-api="{{ url_for('comparison') }}"
+  data-runtime="{{ runtime }}"
+  data-model="{{ model }}"
+  data-decoder="{{ decoder }}"
 >
   <nav class="controls">
     <a href="{{ url_for('research') }}">Fall Detection Accuracy Testing</a>
   </nav>
   <h1>RGB vs. Silhouette Comparison</h1>
   <p>Full RGB and Silhouette-only use independent MediaPipe trackers and identical pose-v2 settings.
-     RGB is temporarily required to generate each binary silhouette on this Flask computer.
+     <span id="locationHelp">RGB is temporarily required to generate each binary silhouette on this Flask computer.</span>
      Use approved recordings with coded filenames. Download measurements before signing out.</p>
   <form id="study">
     <fieldset id="setup" class="panel">
@@ -32,6 +35,17 @@
         </label>
       </div>
       <p id="roleHelp"></p>
+      <label class="consent"><input type="checkbox" id="collectDevice" /> Collect device performance metrics</label>
+      <fieldset id="deviceOptions" hidden disabled>
+        <legend>Device performance</legend>
+        <div class="fields">
+          <label>Device identifier<input id="deviceId" maxlength="64" placeholder="Lab phone 01" /></label>
+          <label>Repetitions per video<input id="repetitions" type="number" min="1" max="20" value="2" required /></label>
+        </div>
+        <p>Keep this tab visible. Use HTTPS or localhost and a browser that supports WebCodecs for your videos.
+          Use the same device and browser for the entire batch.
+          Each repetition runs both inputs in sequence, alternating which goes first. Only the first pair counts toward accuracy.</p>
+      </fieldset>
       <details id="tuning" hidden>
         <summary>Development thresholds and weights</summary>
         <p>These starting values are engineering hypotheses. Each ramp has a lower and upper bound.</p>
@@ -82,6 +96,18 @@
       <p id="inference"></p>
       <p id="interval"></p>
       <div id="performance"></div>
+      <section id="deviceResults" hidden>
+        <h2>Device performance</h2>
+        <p id="deviceInfo"></p>
+        <p>Effective FPS measures how fast this device processes a video without playback pacing.
+          Source FPS describes the recording. A live camera requires a separate real-time test.</p>
+        <p>Elapsed time includes decoding, resizing, silhouette generation where applicable, pose inference and Pose v2 decisions.
+          Model setup and warm-up are excluded. Inference times cover the final pose model only.
+          Charts combine all completed repetitions. The table shows each pass in execution order.
+          Scroll across for timing and source details.</p>
+        <div id="deviceCharts" class="fields"></div>
+        <div id="deviceTable"></div>
+      </section>
       <h2>Paired recordings</h2>
       <p>A completed fall clip with no confirmed alert counts as a false negative, including complete tracking loss.</p>
       <div id="pairs"></div>

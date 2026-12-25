@@ -1,6 +1,7 @@
 ﻿"""Versioned Testing Mode inputs and development/evaluation boundary."""
 
 import hashlib
+import json
 import math
 from importlib.metadata import version
 from pathlib import Path
@@ -100,7 +101,7 @@ def prepare_study(body: dict, cfg: dict, secret: str) -> tuple[list, dict]:
     if rq2 and any(key in body for key in ("options", "split", "training")):
         raise InvalidTrial("Use only the matched recording inputs and shared pose profile.")
     if rq2 and modes != expected:
-        raise InvalidTrial("RQ2 requires the matched RGB and silhouette pose pair.")
+        raise InvalidTrial("Comparison requires the matched RGB and silhouette pose pair.")
     if not isinstance(modes, list) or not modes or any(
         not isinstance(mode, str) or mode not in MODES for mode in modes
     ) or len(set(modes)) != len(modes):
@@ -111,12 +112,26 @@ def prepare_study(body: dict, cfg: dict, secret: str) -> tuple[list, dict]:
     if role != "development" and params:
         raise InvalidTrial("Edit thresholds on development data only.")
     if rq2 and params.keys() - {"pose-v2"}:
-        raise InvalidTrial("RQ2 accepts one shared pose settings object.")
+        raise InvalidTrial("Comparison accepts one shared pose settings object.")
     if rq2:
         rules = {"pose-v2": thresholds(params.get("pose-v2", cfg.get("pose_v2", DEFAULTS)))}
     else:
         rules = {name: thresholds(params.get(name, {})) for name in ("pose-v2", "mask-v1")}
     signer = study_signer(secret)
+    if "device" in body:
+        from .device_metrics import device_settings
+
+        if not rq2:
+            raise InvalidTrial("Select the paired comparison for device measurements.")
+        device = device_settings(body["device"])
+        runtime["execution"] = "Browser MediaPipe VIDEO, Pose v2"
+        runtime["browser_packages"] = json.loads(
+            (Path(__file__).parents[2] / "package.json").read_text(encoding="utf-8")
+        )["dependencies"]
+        runtime["browser_source"] = hashlib.sha256(b"".join(
+            (Path(__file__).parents[2] / "static" / name).read_bytes()
+            for name in ("temporal.mjs", "pose-runtime.mjs", "comparison-worker.mjs")
+        )).hexdigest()
     prior = {}
     if role == "exploratory" and body.get("lock"):
         raise InvalidTrial("Development locks require a grouped experiment.")
@@ -165,7 +180,7 @@ def prepare_study(body: dict, cfg: dict, secret: str) -> tuple[list, dict]:
             paired_denominator="Both branches completed. No tracking still counts as a completed observation.",
             binary_mask_threshold=cfg["pose"]["segmentation_threshold"],
             calibration_policy="One signed pose profile shared across both representations",
-            question="RQ2: Does silhouette-only input cause significant accuracy loss vs. full RGB?",
+            question="Does silhouette-only input cause significant accuracy loss vs. full RGB?",
             hypothesis="<10% drop in accuracy.",
             primary_metric="relative_drop_percent = 100 * (rgb_accuracy - silhouette_accuracy) / rgb_accuracy",
             input_order=["Full RGB", "Silhouette-only"],
@@ -188,6 +203,16 @@ def prepare_study(body: dict, cfg: dict, secret: str) -> tuple[list, dict]:
         "persistence": "seconds",
         "score": "weighted evidence from 0 to 1",
     }
+    if "device" in body:
+        settings["device"] = device
+        settings["input_order"] = "Sequential, RGB first on odd repetitions, silhouette first on even"
+        settings["timing"] = "Unpaced decode through decision. Setup and blank warm-up excluded."
+        settings["accuracy_sample"] = "First repetition only"
+        settings["run_statistics"] = "Each pass has its own median and P95. Paired rows use medians of run values."
+        settings["source_fps"] = "Mean rate from presentation timestamps, (frames - 1) / last relative seconds"
+        settings["pose_time"] = "Final pose inference per frame. Median and nearest-rank P95 per run."
+        settings["silhouette_time"] = "Mean milliseconds for mask inference, thresholding and binary rendering"
+        settings["effective_fps"] = "Frames divided by batch seconds including decode. Measure live camera separately."
     return rows, settings
 
 

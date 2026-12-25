@@ -1,4 +1,19 @@
 #lab { overflow-wrap: anywhere; }
+#lab #deviceCharts figure { margin: 0; padding: .7rem; border: 1px solid var(--line); }
+#lab #deviceCharts figcaption { font-weight: 600; }
+#lab #deviceCharts small { margin-top: .6rem; }
+#lab #deviceCharts progress { accent-color: #157a70; height: .8rem; }
+#lab #deviceCharts progress:last-child { accent-color: #b97028; }
+#lab #deviceTable :is(th, td):first-child {
+  position: sticky;
+  left: 0;
+  min-width: 8rem;
+  max-width: 10rem;
+  white-space: normal;
+  background: var(--heading);
+}
+#lab #deviceTable th:first-child { z-index: 1; }
+#lab #deviceTable .scroll { border-right: 1px solid var(--line); }
 #lab fieldset { min-width: 0; margin: 1rem 0; }
 #lab legend, #lab summary { font-weight: bold; }
 #lab label, #lab small, #lab input:not([type="checkbox"]), #lab select {

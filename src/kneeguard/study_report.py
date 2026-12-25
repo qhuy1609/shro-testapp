@@ -273,6 +273,10 @@ def archive(job, name: str) -> bytes:
     if name in ("experiment_config.json", "rq2_experiment_config.json"):
         return json.dumps(job.settings, indent=2, allow_nan=False).encode()
     if name.endswith(".csv"):
+        if name == "device_performance.csv":
+            from .device_metrics import RUN_FIELDS
+
+            return csv_bytes(RUN_FIELDS, job.measurements)
         if name in ("comparison_frame_metrics.csv", "rq2_frame_metrics.csv"):
             data = io.BytesIO()
             data.write(csv_bytes(FRAME_FIELDS, []))

@@ -62,9 +62,13 @@ After that, normal camera processing is local and needs no internet connection.
 
 ## Research testing mode
 
-Choose **Fall Detection Accuracy Testing** for labelled clips and environmental breakdowns by lighting, camera angle, distance and condition. Use **RGB vs. Silhouette Comparison (RQ2)** for the matched representation test.
+Choose **Fall Detection Accuracy Testing** for labelled clips and environmental breakdowns by lighting, camera angle, distance and condition. Use **RGB vs. Silhouette Comparison** for the matched representation test.
 
-**Privacy boundary.** Live monitoring still runs on the signed-in user's device, but research mode sends the RGB videos you select to the computer running Flask. Use a trusted machine, consented clips, coded filenames and coded participant IDs. For local-only testing, use the browser on the Flask computer at `http://127.0.0.1:5000`. You don't need cloud inference or an external broker.
+**Privacy boundary.** Live monitoring runs on the signed-in user's device. Research testing sends selected RGB videos to the Flask computer by default. Use a trusted machine, consented clips, coded filenames and coded participant IDs.
+
+For browser measurements, run `npm ci` and select **Collect device performance metrics** in the comparison form. Use localhost or HTTPS, a current browser with WebCodecs and OffscreenCanvas, and a supported video codec. Keep the same device and browser foregrounded throughout the batch. Videos stay local. Flask receives annotations, file hashes, device metadata, numeric frame results and timings.
+
+The browser runs both Pose v2 inputs sequentially and reverses their order on each repetition. The first pair supplies the accuracy results. Each timed pass starts after model setup and a blank warm-up. Effective FPS equals processed frames divided by elapsed seconds, including decoding and silhouette generation when applicable. This measures unpaced processing throughput. Live camera performance requires separate testing. The paired results CSV pools elapsed time and frame counts per recording and input. `device_performance.csv` contains one row per measured pass.
 
 The app processes one bounded request in RAM and closes it on success, cancellation or failure. It never writes uploaded videos, decoded images or masks to the experiment outputs. The files you selected in your browser remain yours. A reverse proxy may buffer uploads separately.
 

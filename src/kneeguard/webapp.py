@@ -111,6 +111,7 @@ def create_app(root: Path) -> Flask:
     @login_required
     def device_asset(name: str):
         mime_types = {
+            "mediabunny.min.mjs": "text/javascript",
             "pose.task": "application/octet-stream",
             "vision_bundle.mjs": "text/javascript",
             "wasm/vision_wasm_module_internal.js": "text/javascript",
@@ -118,7 +119,9 @@ def create_app(root: Path) -> Flask:
         }
         if name not in mime_types:
             return "Unknown device asset", 404
-        if name == "pose.task":
+        if name == "mediabunny.min.mjs":
+            path = root / "node_modules" / "mediabunny" / "dist" / "bundles" / name
+        elif name == "pose.task":
             path = Path(cfg["pose"]["model_path"])
         else:
             path = root / "node_modules" / "@mediapipe" / "tasks-vision" / name

@@ -384,6 +384,8 @@ def test_rq2_workflow(app, monkeypatch) -> None:
         assert client.post(path+"/clip/"+str(index), data=sample).status_code == 202
         data = wait(client)
     assert data["rq2"]
+    assert "device" not in data and "measurements" not in data
+    assert "device_performance.csv" not in data["exports"]
     assert len(data["predictions"]) == 2
     assert data["predictions"][0]["rgb_classification"] == "FN"
     assert data["predictions"][0]["silhouette_classification"] == "FN"
