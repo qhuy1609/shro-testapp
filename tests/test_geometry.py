@@ -2,8 +2,8 @@ import math
 
 import numpy as np
 
-from shro_testapp.geometry import aspect_ratio, bbox_from_mask, torso_angle_from_vertical_deg
-from shro_testapp.models import Landmark
+from kneeguard.geometry import aspect_ratio, bbox_from_mask, torso_angle_from_vertical_deg
+from kneeguard.models import Landmark
 
 
 def test_torso_angle_vertical_and_horizontal():

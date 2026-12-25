@@ -2,13 +2,13 @@
 
 | Proposal requirement | Prototype implementation | Evidence / script |
 |---|---|---|
-| Passive RGB-camera monitoring | OpenCV camera worker | `src/shro_testapp/worker.py` |
-| Local on-device processing | All inference occurs inside the local Python process | `src/shro_testapp/pipeline.py` |
-| Silhouette retained instead of identifiable RGB | MediaPipe segmentation is rendered onto a blank canvas | `src/shro_testapp/privacy.py` |
-| Raw image immediately discarded | The worker deletes each raw-frame reference after processing; no raw output route exists | `src/shro_testapp/worker.py` |
-| Fully offline operation | Camera, pose logic, local SQLite events, and dashboard work without MQTT | `config.yaml`, `src/shro_testapp/storage.py` |
-| Optional caretaker alert | MQTT publisher can send metadata when explicitly enabled | `src/shro_testapp/alerts.py` |
-| Avoid single-frame false alarms | Temporal confirmation, recovery, and cooldown states | `src/shro_testapp/state_machine.py` |
+| Passive RGB-camera monitoring | OpenCV camera worker | `src/kneeguard/worker.py` |
+| Local on-device processing | All inference occurs inside the local Python process | `src/kneeguard/pipeline.py` |
+| Silhouette retained instead of identifiable RGB | MediaPipe segmentation is rendered onto a blank canvas | `src/kneeguard/privacy.py` |
+| Raw image immediately discarded | The worker deletes each raw-frame reference after processing; no raw output route exists | `src/kneeguard/worker.py` |
+| Fully offline operation | Camera, pose logic, local SQLite events, and dashboard work without MQTT | `config.yaml`, `src/kneeguard/storage.py` |
+| Optional caretaker alert | MQTT publisher can send metadata when explicitly enabled | `src/kneeguard/alerts.py` |
+| Avoid single-frame false alarms | Temporal confirmation, recovery, and cooldown states | `src/kneeguard/state_machine.py` |
 | RQ1 reliability target | Event-level evaluation protocol and metrics | `docs/RESEARCH_PROTOCOL.md`, `research/evaluate_predictions.py` |
 | RQ2 silhouette-vs-RGB comparison | Matched Tiny3D model and controlled input modes | `research/train_tiny3d.py` |
 | RQ3 Raspberry Pi latency | End-to-end benchmark script and deployment notes | `research/benchmark_latency.py`, `docs/RASPBERRY_PI.md` |

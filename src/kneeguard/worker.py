@@ -47,7 +47,7 @@ class VideoWorker:
             target=self._run,
             args=(source,),
             daemon=True,
-            name="shro-testapp-video-worker",
+            name="kneeguard-video-worker",
         )
         self._thread.start()
 

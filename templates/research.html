@@ -1,15 +1,13 @@
 {% extends "base.html" %}
-{% block title %}Research testing · shro testapp{% endblock %}
+{% block title %}Research testing · kneeGUARD{% endblock %}
 {% block content %}
 <link rel="stylesheet" href="{{ url_for('static', filename='research.css') }}">
 <div id="lab" data-token="{{ session.csrf }}" data-limit="{{ limit }}" data-max="{{ max_clips }}" data-api="{{ url_for('begin') }}">
-  <div class="hero">
-    <div><h1>Research testing</h1><p>Python · MediaPipe Pose Landmarker · Video timestamps</p></div>
-    <div class="controls">
-      <a href="{{ url_for('comparison') }}">RGB vs. Silhouette Comparison</a>
-      <a href="{{ url_for('static', filename='manifest.csv') }}" download>CSV template</a>
-    </div>
-  </div>
+  <h1>Research testing</h1>
+  <nav class="controls">
+    <a href="{{ url_for('comparison') }}">RGB vs. Silhouette Comparison</a>
+    <a href="{{ url_for('static', filename='manifest.csv') }}" download>CSV template</a>
+  </nav>
   <p class="warning">Research uploads send original video to the Flask computer for local processing. Live monitoring keeps video in the browser. Use consented clips and coded IDs. Only measurements and metadata are available for export.</p>
   <form id="experiment">
     <fieldset class="panel" id="setup">
@@ -42,7 +40,7 @@
     <div id="counts"></div><div id="errors" class="warning"></div>
   </div>
   <section id="results" hidden>
-    <div class="hero"><h2>Batch results</h2><div id="downloads" class="controls"></div></div>
+    <div class="controls"><h2>Batch results</h2><div id="downloads" class="controls"></div></div>
     <p>Export before starting a new batch. Measurements are held in memory on this Flask process.</p>
     <div class="panel"><h3>Confusion matrix</h3><p>Only completed clips contribute to classification. Delay uses the first confirmed alert at or after the annotated onset. Earlier first alerts are excluded from delay.</p><div id="matrix"></div><div id="metrics"></div></div>
     <div class="panel"><h3>Activity and conditions</h3><p>Groups need at least two completed trials. A dash means the measure is unavailable.</p><div id="groups"></div></div>

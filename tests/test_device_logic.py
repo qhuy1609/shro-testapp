@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from shro_testapp.models import FallObservation
-from shro_testapp.state_machine import FallStateMachine, LogicConfig
+from kneeguard.models import FallObservation
+from kneeguard.state_machine import FallStateMachine, LogicConfig
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="Node.js required for browser logic")

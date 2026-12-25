@@ -1,3 +1,5 @@
+# kneeGUARD
+
 ## What is included
 
 - Camera capture, MediaPipe pose estimation, silhouette rendering and fall detection in the current browser.
@@ -8,7 +10,7 @@
 
 ## Why the detector does not use a single “180-degree angle” rule
 
-Two points alone do not define an internal body angle. A torso can instead be represented as a vector from the hip centre to the shoulder centre, then compared with the vertical axis. Upright posture is near 0 degrees from vertical; a horizontal torso is near 90 degrees. A single threshold also produces false alarms during lying down, stretching, picking up objects, or camera rotation. shro testapp therefore combines posture, body shape, vertical movement, floor-level position, and time persistence.
+Two points alone do not define an internal body angle. A torso can instead be represented as a vector from the hip centre to the shoulder centre, then compared with the vertical axis. Upright posture is near 0 degrees from vertical; a horizontal torso is near 90 degrees. A single threshold also produces false alarms during lying down, stretching, picking up objects, or camera rotation. kneeGUARD therefore combines posture, body shape, vertical movement, floor-level position, and time persistence.
 
 ## Quick start
 
@@ -176,14 +178,14 @@ The proposal targets:
 - less than 10% performance drop for silhouette-only input versus RGB;
 - end-to-end latency below two seconds on an affordable edge device.
 
-See `research/README.md` and `docs/RESEARCH_PROTOCOL.md`. The included training script uses the same compact 3D CNN architecture for both RGB and silhouette clips so the input representation—not model capacity—is the main comparison.
+See `research/README.md` and `docs/RESEARCH_PROTOCOL.md`. The included training script uses the same compact 3D CNN architecture for both RGB and silhouette clips so the input representation-not model capacity-is the main comparison.
 
 ## Project layout
 
 ```text
 app.py                         Flask entry point
 config.yaml                    detector and privacy settings
-src/shro_testapp/                 application package
+src/kneeguard/                 application package
 research/                      dataset, training, evaluation, benchmarking
 scripts/                       setup and simulation utilities
 tests/                         unit tests

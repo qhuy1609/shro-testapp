@@ -1,5 +1,5 @@
-from shro_testapp.models import DetectorState, FallObservation
-from shro_testapp.state_machine import FallStateMachine, LogicConfig
+from kneeguard.models import DetectorState, FallObservation
+from kneeguard.state_machine import FallStateMachine, LogicConfig
 
 
 def obs(t, angle=8, ratio=0.45, hip=0.5, velocity=0.0, confidence=0.9):

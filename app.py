@@ -5,7 +5,7 @@ import sys
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from shro_testapp.webapp import create_app  # noqa: E402
+from kneeguard.webapp import create_app  # noqa: E402
 
 app = create_app(ROOT)
 

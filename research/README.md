@@ -1,3 +1,5 @@
+# kneeGUARD
+
 # Research workflow
 
 This folder supports the proposal's three research questions. It does not ship a trained model or a dataset because fall footage involves safety, consent, and privacy concerns.

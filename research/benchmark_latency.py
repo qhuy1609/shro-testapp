@@ -12,8 +12,8 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from shro_testapp.config import load_config
-from shro_testapp.pipeline import FallDetectionPipeline
+from kneeguard.config import load_config
+from kneeguard.pipeline import FallDetectionPipeline
 
 
 def percentile(values, q):

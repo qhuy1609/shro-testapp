@@ -225,7 +225,7 @@ const rates = [
   'pose_success_rate',
 ];
 function display(key, value) {
-  if (value == null || value === '') return '—';
+  if (value == null || value === '') return '-';
   if (rates.includes(key)) return (100 * value).toFixed(2) + '%';
   if (typeof value === 'number') return Number(value.toFixed(3));
   return value;

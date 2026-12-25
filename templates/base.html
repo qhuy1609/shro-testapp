@@ -3,20 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}shro testapp{% endblock %}</title>
+  <title>{% block title %}kneeGUARD{% endblock %}</title>
+  <script src="{{ url_for('static', filename='theme.js') }}"></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
   <header class="topbar">
-    <div>
-      <strong>shro testapp</strong>
-      <span class="subtitle">local privacy-first prototype</span>
-    </div>
+    <strong>kneeGUARD</strong>
+    <button type="button" id="theme-toggle" aria-pressed="false" hidden>Dark mode</button>
     {% if session.get('username') %}<a href="{{ url_for('logout') }}">Log out</a>{% endif %}
   </header>
-  <main class="page">
+  <main>
     {% with messages = get_flashed_messages(with_categories=true) %}
-      {% for category, message in messages %}<div class="flash {{ category }}">{{ message }}</div>{% endfor %}
+      {% for category, message in messages %}<p class="{{ category }}" role="status">{{ message }}</p>{% endfor %}
     {% endwith %}
     {% block content %}{% endblock %}
   </main>

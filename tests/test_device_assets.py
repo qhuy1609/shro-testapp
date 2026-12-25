@@ -1,6 +1,6 @@
 ﻿from pathlib import Path
 
-from shro_testapp.webapp import create_app
+from kneeguard.webapp import create_app
 
 
 def test_device_assets_require_login_and_only_serve_detector_files(tmp_path: Path):
@@ -28,7 +28,7 @@ def test_device_assets_require_login_and_only_serve_detector_files(tmp_path: Pat
         with client.get("/device-assets/" + name) as response:
             assert response.mimetype == mime
             assert response.data == b"test runtime"
-    assert client.get("/device-assets/../instance/shro_testapp.db").status_code == 404
+    assert client.get("/device-assets/../instance/kneeguard.db").status_code == 404
     assert client.get("/device-assets/package.json").status_code == 404
     model.unlink()
     assert client.get("/device-assets/pose.task").status_code == 503

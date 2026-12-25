@@ -11,9 +11,9 @@ import av
 import numpy as np
 import pytest
 
-from shro_testapp import research
-from shro_testapp.config import load_config
-from shro_testapp.webapp import create_app
+from kneeguard import research
+from kneeguard.config import load_config
+from kneeguard.webapp import create_app
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -130,7 +130,7 @@ def test_video_clock_reset_and_cleanup(tmp_path, monkeypatch):
             instances.append(self)
 
         def process(self, image, timestamp):
-            from shro_testapp.models import Landmark, PoseResult
+            from kneeguard.models import Landmark, PoseResult
 
             self.times.append(timestamp)
             # An upright initial sample followed by a candidate at the end of
@@ -149,7 +149,7 @@ def test_video_clock_reset_and_cleanup(tmp_path, monkeypatch):
         def close(self):
             self.closed = True
 
-    monkeypatch.setattr("shro_testapp.pipeline.MediaPipePoseEstimator", Pose)
+    monkeypatch.setattr("kneeguard.pipeline.MediaPipePoseEstimator", Pose)
     data = clip()
     for index in range(2):
         row = dict(
@@ -239,7 +239,7 @@ def test_upload_buffer_released_on_interruption(app, monkeypatch, tmp_path, outc
             raise research.Cancelled()
         raise RuntimeError("Detector failure")
 
-    monkeypatch.setattr("shro_testapp.research_web.process_video", interrupt)
+    monkeypatch.setattr("kneeguard.research_web.process_video", interrupt)
     client = researcher(app)
     item = dict(filename="example.mp4", ground_truth="non-fall")
     batch = client.post("/research/batch", json={"clips": [item]}).json

@@ -8,8 +8,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from shro_testapp.models import FallObservation
-from shro_testapp.state_machine import FallStateMachine, LogicConfig
+from kneeguard.models import FallObservation
+from kneeguard.state_machine import FallStateMachine, LogicConfig
 
 
 def main() -> None:

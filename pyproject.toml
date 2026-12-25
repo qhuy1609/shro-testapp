@@ -3,7 +3,7 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "shro-testapp"
+name = "kneeguard"
 version = "0.1.0"
 description = "Privacy-preserving local RGB camera fall-detection research prototype"
 readme = "README.md"

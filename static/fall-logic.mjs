@@ -1,4 +1,4 @@
-﻿// Keep the observation and decision rules aligned with shro_testapp.geometry and state_machine.
+﻿// Keep the observation and decision rules aligned with kneeguard.geometry and state_machine.
 export function observe(points, width, height, mask, threshold, timestamp, previous) {
   let left = width, right = -1, top = height, bottom = -1;
   function include(x, y) {

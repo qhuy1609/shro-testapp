@@ -63,7 +63,7 @@ DEFAULTS: Dict[str, Any] = {
         "enabled": False,
         "host": "broker.emqx.io",
         "port": 1883,
-        "topic": "shro-testapp/demo",
+        "topic": "kneeguard/demo",
         "username": "",
         "password": "",
         "tls": False,

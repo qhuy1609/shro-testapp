@@ -1,13 +1,13 @@
 {% extends "base.html" %}
-{% block title %}Register · shro testapp{% endblock %}
+{% block title %}Register · kneeGUARD{% endblock %}
 {% block content %}
-<section class="auth-card">
-  <h1>Create a local account</h1>
-  <form method="post">
-    <label>Username<input name="username" minlength="3" autocomplete="username" required></label>
-    <label>Password<input type="password" name="password" minlength="8" autocomplete="new-password" required></label>
-    <button type="submit">Create account</button>
-  </form>
-  <p><a href="{{ url_for('login') }}">Back to login</a></p>
-</section>
+
+<h1>Create an account</h1>
+<form method="post">
+  <p><label>Username<br><input name="username" minlength="3" autocomplete="username" required></label></p>
+  <p><label>Password<br><input type="password" name="password" minlength="8" autocomplete="new-password" required></label></p>
+  <button type="submit">Create account</button>
+</form>
+<p><a href="{{ url_for('login') }}">Back to login</a></p>
+
 {% endblock %}

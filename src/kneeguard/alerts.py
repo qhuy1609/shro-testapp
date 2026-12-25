@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 class MqttPublisher:
     def __init__(self, config: dict):
         self.enabled = bool(config.get("enabled", False))
-        self.topic = str(config.get("topic", "shro-testapp/demo"))
+        self.topic = str(config.get("topic", "kneeguard/demo"))
         self.client = None
         if not self.enabled:
             return

@@ -42,7 +42,7 @@ def create_app(root: Path) -> Flask:
     )
     app.config["MAX_CONTENT_LENGTH"] = int(cfg["app"]["max_upload_mb"]) * 1024 * 1024
 
-    store = LocalStore(instance / "shro_testapp.db")
+    store = LocalStore(instance / "kneeguard.db")
 
     reserved, researcher_login, forget_batch = install_research(app, cfg)
 

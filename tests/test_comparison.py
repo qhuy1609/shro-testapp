@@ -14,11 +14,11 @@ import pytest
 from test_research import ROOT, clip, researcher
 from test_research import app as app
 
-from shro_testapp import comparison_data as pairs
-from shro_testapp import comparison_metrics as metrics
-from shro_testapp.comparison_web import ARCHIVE, CONFIG, FILES
-from shro_testapp.config import load_config
-from shro_testapp.research import InvalidTrial
+from kneeguard import comparison_data as pairs
+from kneeguard import comparison_metrics as metrics
+from kneeguard.comparison_web import ARCHIVE, CONFIG, FILES
+from kneeguard.config import load_config
+from kneeguard.research import InvalidTrial
 
 BASE = "/research/comparison"
 SETTINGS = dict(
@@ -89,8 +89,8 @@ def test_paired_statistics():
 
 def test_binary_only_and_shared_sampling(monkeypatch):
     pytest.importorskip("torch")
-    from shro_testapp.comparison_train import inputs
-    from shro_testapp.models import PoseResult
+    from kneeguard.comparison_train import inputs
+    from kneeguard.models import PoseResult
 
     class Estimator:
         mode = "tasks"
@@ -155,7 +155,7 @@ def wait(client):
 
 def test_matched_training_resume_and_archive(app, monkeypatch):
     pytest.importorskip("torch")
-    from shro_testapp import comparison_web as web
+    from kneeguard import comparison_web as web
 
     client = researcher(app)
     original = web.Experiment.__init__
@@ -279,7 +279,7 @@ def test_rejects_pair_overlap_and_limits():
     other = dict(measurements={"decoded_sha256": "two"}, signatures={b"overlap"})
     with pytest.raises(InvalidTrial):
         pairs.validate_pair(sample, {"other": other})
-    from shro_testapp.comparison_web import options
+    from kneeguard.comparison_web import options
 
     for overrides in ({"lr": "nan"}, {"seeds": "0,0"}, {"frames": 9999}, {"device": "unknown"}):
         with pytest.raises(InvalidTrial):
@@ -287,7 +287,7 @@ def test_rejects_pair_overlap_and_limits():
 
 
 def test_workspace_upload_failure_cleanup_and_logout(app, monkeypatch):
-    from shro_testapp import comparison_web as web
+    from kneeguard import comparison_web as web
 
     previous = web.Experiment.__init__
 
@@ -326,7 +326,7 @@ def test_workspace_upload_failure_cleanup_and_logout(app, monkeypatch):
 
 def test_existing_detector_workspace(app, monkeypatch):
     from types import SimpleNamespace
-    from shro_testapp import detector_comparison as detector
+    from kneeguard import detector_comparison as detector
 
     client = researcher(app)
     default = client.get(BASE).data

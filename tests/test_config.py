@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from shro_testapp.config import load_config
+from kneeguard.config import load_config
 
 
 def test_default_config_loads(tmp_path: Path):

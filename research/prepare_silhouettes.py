@@ -11,8 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if not __package__:
     sys.path.insert(0, str(ROOT / "src"))
 
-from shro_testapp.config import load_config
-from shro_testapp.pose import MediaPipePoseEstimator
+from kneeguard.config import load_config
+from kneeguard.pose import MediaPipePoseEstimator
 
 VIDEO_EXTENSIONS = {".mp4", ".avi", ".mov", ".mkv", ".webm"}
 

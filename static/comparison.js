@@ -69,7 +69,7 @@ const run = (fn) => async (event) => {
 };
 function number(value) {
   return value === null || value === undefined
-    ? '—'
+    ? '-'
     : typeof value === 'number'
       ? Number(value.toFixed(4))
       : value;
@@ -254,19 +254,19 @@ function curves(history) {
         graph.append(obj);
       }
       for (let i = 0; i <= 2; i++) {
-        shape('line', { x1: 50, x2: 320, y1: 20 + i * 60, y2: 20 + i * 60, stroke: '#334155' });
+        shape('line', { x1: 50, x2: 320, y1: 20 + i * 60, y2: 20 + i * 60, stroke: 'var(--line)' });
         shape(
           'text',
-          { x: 0, y: 25 + i * 60, fill: '#cbd5e1', 'font-size': 12 },
+          { x: 0, y: 25 + i * 60, fill: 'currentColor', 'font-size': 12 },
           ((top * (2 - i)) / 2).toFixed(3),
         );
       }
-      shape('text', { x: 50, y: 164, fill: 'white', 'font-size': 12 }, 'Epoch 1');
+      shape('text', { x: 50, y: 164, fill: 'currentColor', 'font-size': 12 }, 'Epoch 1');
       if (rows.length > 1)
-        shape('text', { x: 260, y: 164, fill: 'white', 'font-size': 12 }, 'Epoch ' + rows.length);
+        shape('text', { x: 260, y: 164, fill: 'currentColor', 'font-size': 12 }, 'Epoch ' + rows.length);
       for (const [key, color] of [
-        ['training_loss', '#5eead4'],
-        ['validation_loss', '#c4b5fd'],
+        ['training_loss', 'var(--training)'],
+        ['validation_loss', 'var(--validation)'],
       ]) {
         const pts = rows.map((r, i) => [
           50 + (i * 270) / Math.max(rows.length - 1, 1),
@@ -305,11 +305,11 @@ function review() {
     'Accuracy reduction: ' +
     number(acc.loss_pp) +
     ' pp · ' +
-    (amount == null ? '—' : number(amount) + '% relative') +
+    (amount == null ? '-' : number(amount) + '% relative') +
     '. ' +
     verdict;
   function interval(prefix, scale) {
-    if (acc[prefix + '_low'] == null) return '—';
+    if (acc[prefix + '_low'] == null) return '-';
     return [acc[prefix + '_low'], acc[prefix + '_high']].map((v) => number(v * scale)).join(' to ');
   }
   el('uncertainty').textContent =
@@ -418,7 +418,7 @@ function drawDetector(data) {
     ['filename', 'ground_truth', 'frames', 'empty_masks', 'error']);
   el('outcome').hidden = !completed;
   if (!completed) return;
-  const percent = (value) => value == null ? '\u2014' : (value * 100).toFixed(2) + '%';
+  const percent = (value) => value == null ? '-' : (value * 100).toFixed(2) + '%';
   const [rgb] = summary;
   const delta = rgb.rgb_minus_silhouette_pp;
   el('gap').textContent = rgb.paired + ' of ' + total + ' pairs completed. ' +
